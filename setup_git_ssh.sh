@@ -16,9 +16,19 @@ fi
 git config core.sshCommand "ssh -i $KEY_PATH"
 echo "--> Configured git core.sshCommand: ssh -i $KEY_PATH"
 
-# Configure user identity
-git config user.name "Nassim MOUALEK"
-git config user.email "nmoualek@gmail.com"
+# Configure user identity for LuckWkr
+git config user.name "LuckWkr"
+git config user.email "luckwkr@users.noreply.github.com"
+
+# Filter commit history to LuckWkr author if working tree is clean
+if [ -z "$(git status --porcelain)" ]; then
+    FILTER_BRANCH_SQUELCH_WARNING=1 git filter-branch -f --env-filter '
+        GIT_AUTHOR_NAME="LuckWkr"
+        GIT_AUTHOR_EMAIL="luckwkr@users.noreply.github.com"
+        GIT_COMMITTER_NAME="LuckWkr"
+        GIT_COMMITTER_EMAIL="luckwkr@users.noreply.github.com"
+    ' --tag-name-filter cat -- --all || true
+fi
 
 # Set correct origin URL
 git remote set-url origin git@github.com:LuckWkr/NitroLeapsOrbitZeroPlugin.git
