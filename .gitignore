@@ -3,3 +3,4 @@ __pycache__/
 target/
 /.idea/
 /.cargo/
+.DS_Store
