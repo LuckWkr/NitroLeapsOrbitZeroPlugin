@@ -6,9 +6,9 @@ set -euo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
 
-# Ensure SSH key for GitHub pushes if available
-if [ -f "$HOME/.ssh/id_logfile26" ]; then
-    export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/id_logfile26"
+# Ensure Git is configured with the LuckWkr SSH key
+if [ -f "$ROOT/setup_git_ssh.sh" ]; then
+    "$ROOT/setup_git_ssh.sh"
 fi
 
 # Extract version from argument or plugin.json
