@@ -11,6 +11,11 @@ if [ -f "$ROOT/setup_git_ssh.sh" ]; then
     "$ROOT/setup_git_ssh.sh"
 fi
 
+if [ -f "$HOME/.gh_token_luckwkr" ]; then
+    export GH_TOKEN="$(cat "$HOME/.gh_token_luckwkr" | tr -d '\r\n')"
+    export GITHUB_TOKEN="$GH_TOKEN"
+fi
+
 # Extract version from argument or plugin.json
 if [ "${1:-}" != "" ]; then
     VERSION="${1#v}"
@@ -78,14 +83,16 @@ if command -v gh >/dev/null 2>&1; then
     ASSETS=("$DIST_DIR/orbit-store.wasm" "$DIST_DIR/plugin.json")
     [ -f "$ZIP_FILE" ] && ASSETS+=("$ZIP_FILE")
 
-    if gh release create "$TAG" "${ASSETS[@]}" \
+    if gh release view "$TAG" --repo LuckWkr/NitroLeapsOrbitZeroPlugin >/dev/null 2>&1; then
+        echo "--> Updating existing GitHub Release $TAG..."
+        gh release upload "$TAG" "${ASSETS[@]}" --clobber --repo LuckWkr/NitroLeapsOrbitZeroPlugin
+    else
+        gh release create "$TAG" "${ASSETS[@]}" \
             --title "Orbit Store ${TAG}" \
             --notes "NitroLeaps Orbit Store Plugin release ${TAG}." \
-            --repo LuckWkr/NitroLeapsOrbitZeroPlugin 2>/dev/null; then
-        echo "=== SUCCESS: Published release ${TAG} to GitHub! ==="
-    else
-        echo "--> Git tag ${TAG} pushed to GitHub successfully. (Release assets packaged at target/dist/)"
+            --repo LuckWkr/NitroLeapsOrbitZeroPlugin
     fi
+    echo "=== SUCCESS: Published release ${TAG} to GitHub! ==="
 else
     echo "WARNING: gh CLI not found. Created Git tag and pushed."
 fi

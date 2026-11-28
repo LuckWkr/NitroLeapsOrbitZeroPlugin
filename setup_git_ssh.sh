@@ -1,15 +1,21 @@
 #!/usr/bin/env bash
-# Configure local Git repository to use the LuckWkr SSH key (~/.ssh/id_logfile26)
+# Configure local Git repository to use the LuckWkr SSH key (~/.ssh/id_logfile26) and token
 set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
 
 KEY_PATH="$HOME/.ssh/id_logfile26"
+TOKEN_PATH="$HOME/.gh_token_luckwkr"
 
 if [ ! -f "$KEY_PATH" ]; then
     echo "ERROR: SSH key not found at $KEY_PATH" >&2
     exit 1
+fi
+
+if [ -f "$TOKEN_PATH" ]; then
+    export GH_TOKEN="$(cat "$TOKEN_PATH" | tr -d '\r\n')"
+    export GITHUB_TOKEN="$GH_TOKEN"
 fi
 
 # Configure local git repository to use the LuckWkr SSH key
