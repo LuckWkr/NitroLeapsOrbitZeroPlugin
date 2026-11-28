@@ -151,3 +151,4 @@ Standalone mode adds the Orbit Store `catalogue-v8.enc` feed by default. Additio
 
 **Launcher requirement:** the HTTP plugin host must support a 40 MiB response limit and `response_encoding:"base64"`, returning raw response bytes in `body_base64`. The current documented host API's 16 MiB cap and UTF-8 `body` field are not sufficient for arbitrary encrypted binary responses. This plugin patch requests the new behavior; it cannot enable it in the launcher itself.
 # nitroleaps
+# nitroleaps
