@@ -1,0 +1,9 @@
+{
+  "id": "orbit-store",
+  "name": "Orbit Store",
+  "version": "0.7.0",
+  "description": "Download, unpack and install from your own links and catalogues, directly or through TorBox, into the NitroLeaps library. No Orbit app is needed; Orbit Zero or a PS5's Orbit service can be connected instead.",
+  "api": 1,
+  "icon": "package",
+  "permissions": ["network", "local_network", "torbox"]
+}
