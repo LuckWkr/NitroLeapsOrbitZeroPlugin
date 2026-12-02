@@ -440,8 +440,10 @@ impl App {
         for job in jobs.iter().skip(offset).take(PAGE_SIZE) {
             let (id, status) = (text(job, "id"), or(text(job, "status"), "unknown"));
             let act = |action: &str, label: &str| button(format!("job:{action}:{id}"), label);
-            let received = number(job, "received");
-            let total = self.job_total_size(job);
+            let raw_received = number(job, "received");
+            let raw_total = self.job_total_size(job);
+            let total = if raw_total > 0.0 { raw_total } else { raw_received };
+            let received = if total > 0.0 { raw_received.min(total) } else { raw_received };
             let done = if total > 0.0 && received > 0.0 {
                 (received / total).min(1.0)
             } else if status == "complete" && received > 0.0 {
@@ -733,8 +735,10 @@ impl App {
         for job in jobs.iter().skip(offset).take(PAGE_SIZE) {
             let (id, status) = (text(job, "id"), or(text(job, "status"), "unknown"));
             let act = |action: &str, label: &str| button(format!("job:{action}:{id}"), label);
-            let received = number(job, "received");
-            let total = self.job_total_size(job);
+            let raw_received = number(job, "received");
+            let raw_total = self.job_total_size(job);
+            let total = if raw_total > 0.0 { raw_total } else { raw_received };
+            let received = if total > 0.0 { raw_received.min(total) } else { raw_received };
             let done = if total > 0.0 && received > 0.0 {
                 (received / total).min(1.0)
             } else if status == "complete" && received > 0.0 {
@@ -813,8 +817,10 @@ impl App {
         for job in jobs.iter().skip(offset).take(PAGE_SIZE) {
             let (id, status) = (text(job, "id"), text(job, "status"));
             let act = |action: &str, label: &str| button(format!("job:{action}:{id}"), label);
-            let received = number(job, "received");
-            let total = self.job_total_size(job);
+            let raw_received = number(job, "received");
+            let raw_total = self.job_total_size(job);
+            let total = if raw_total > 0.0 { raw_total } else { raw_received };
+            let received = if total > 0.0 { raw_received.min(total) } else { raw_received };
             let on_torbox = status == "torbox";
             let state = match status {
                 "queued" => "Waiting for a free slot".to_owned(),
