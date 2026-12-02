@@ -859,12 +859,14 @@ impl App {
                     else if self.context["delete"] == true { "Deletes what was downloaded of it" } else { "Files stay in the download folder" };
                 controls.push(json!({"type":"button","id":format!("job:forget:{id}"),"text":"Remove from the list","hint":hint}));
             }
+            let (output, file) = (text(job, "output"), text(job, "path"));
             if status == "complete" {
-                let (output, file) = (text(job, "output"), text(job, "path"));
                 if is_package(output) && !self.path_in_library(output) { controls.push(json!({"type":"button","id":format!("job:install-local:{id}"),"text":"Install in NitroLeaps","primary":true})); }
                 controls.push(act("open", "Show folder"));
                 about.push(styled(output, "mono"));
                 if is_archive(file) && output != file && job["archiveDeleted"] != true { about.push(styled(format!("The archive is kept as {file}; delete it when you no longer need it."), "small")); }
+            } else if !file.is_empty() {
+                controls.push(act("open", "Show folder"));
             }
             about.push(row(controls));
             let picture = self.groups.iter().find(|(g, _)| g == text(job, "gameId") && !g.is_empty()).and_then(|(_, r)| cover(&r[0]));

@@ -697,8 +697,9 @@ impl App {
                 }
             },
             "failed" => {
-                let error = text(message, "error").to_lowercase();
-                let password_error = ["password", "passphrase", "encrypted", "encryption"].iter().any(|word| error.contains(word));
+                let raw_err = text(message, "error");
+                let error = raw_err.to_lowercase();
+                let password_error = ["password", "passphrase", "encrypted", "encryption", "wrong password"].iter().any(|word| error.contains(word));
                 if kind == "x" && text(&self.jobs[i], "path").to_lowercase().ends_with(".rar") && password_error {
                     let mut tried: Vec<String> = list(&self.jobs[i]["rarPasswordsTried"], &[]).iter().filter_map(Value::as_str).map(str::to_owned).collect();
                     let current = text(&self.jobs[i], "password").to_owned();
@@ -713,7 +714,14 @@ impl App {
                         return true;
                     }
                 }
-                self.fail(i, Some(text(message, "error")).filter(|e| !e.is_empty()).unwrap_or("The launcher could not finish this.").to_owned());
+                let err_msg = if kind == "x" {
+                    format_extraction_error(raw_err)
+                } else if raw_err.is_empty() {
+                    "The launcher could not finish this.".to_owned()
+                } else {
+                    raw_err.to_owned()
+                };
+                self.fail(i, err_msg);
                 if kind == "x" { self.set(i, "askPassword", json!(password_error)); }
             }
             "cancelled" => self.set(i, "status", json!("cancelled")),
@@ -1044,6 +1052,24 @@ impl App {
     }
 }
 
+/// Summarize raw extraction output into a short user-friendly error message.
+pub fn format_extraction_error(raw_error: &str) -> String {
+    let lower = raw_error.to_lowercase();
+    if ["password", "passphrase", "wrong password", "cannot open encrypted", "data error in encrypted"].iter().any(|w| lower.contains(w)) {
+        "Extraction failed: Passphrase required or wrong password.".to_owned()
+    } else if ["encrypted", "encryption"].iter().any(|w| lower.contains(w)) {
+        "Extraction failed: Password required to decrypt archive.".to_owned()
+    } else if ["corrupt", "crc", "checksum", "header", "data error", "damaged", "unexpected end", "bad archive"].iter().any(|w| lower.contains(w)) {
+        "Extraction failed: Corrupt archive or bad data block.".to_owned()
+    } else if ["unsupported", "method", "unknown compression", "rar5"].iter().any(|w| lower.contains(w)) {
+        "Extraction failed: Unsupported archive format or method.".to_owned()
+    } else if ["space", "disk full", "permission", "denied", "access"].iter().any(|w| lower.contains(w)) {
+        "Extraction failed: Insufficient disk space or permission error.".to_owned()
+    } else {
+        "Extraction failed: Unable to unpack archive.".to_owned()
+    }
+}
+
 fn or<'a>(value: &'a str, none: &'a str) -> &'a str { if value.is_empty() { none } else { value } }
 /// The name of the host a release's page is on.
 fn or_host(release: &Value) -> &str { or(text(release, "provider"), "The download page") }
@@ -1064,4 +1090,12 @@ fn test_strip_dlpsgame() {
     assert_eq!(strip_dlpsgame("CUSA12345_DLPSGAME.COM.pkg"), "CUSA12345.pkg");
     assert_eq!(strip_dlpsgame("DLPSGAME.COM-CUSA12345.pkg"), "CUSA12345.pkg");
     assert_eq!(strip_dlpsgame("[DLPSGAME.COM]-Sugar_Rush_Rescue.zip"), "Sugar_Rush_Rescue.zip");
+}
+
+#[test]
+fn test_format_extraction_error() {
+    assert_eq!(format_extraction_error("Cannot open encrypted archive. Wrong password?"), "Extraction failed: Passphrase required or wrong password.");
+    assert_eq!(format_extraction_error("CRC failed in encrypted file. Wrong password?"), "Extraction failed: Passphrase required or wrong password.");
+    assert_eq!(format_extraction_error("Data error in file (CRC failed)"), "Extraction failed: Corrupt archive or bad data block.");
+    assert_eq!(format_extraction_error("Unsupported compression method"), "Extraction failed: Unsupported archive format or method.");
 }
