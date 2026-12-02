@@ -19,7 +19,7 @@ pub const ACCOUNTS: &str = "Sources & accounts";
 pub const DEVICES: &str = "Devices";
 pub const CONFIG: &str = "Config";
 pub const RAR_PASSWORDS: &str = "RAR passwords";
-pub const DEFAULT_RAR_PASSWORDS: [&str; 5] = ["www.DLPSGAME.COM", "[DLPSGAME.COM]", "DLPSGAME.COM", "dlpsgame.com", "downloadgameps3.com"];
+pub const DEFAULT_RAR_PASSWORDS: [&str; 6] = ["www.DLPSGAME.COM", "[DLPSGAME.COM]", "DLPSGAME.COM", "dlpsgame.com", "downloadgameps3.com", "hako"];
 
 /// What the plugin talks to.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1822,7 +1822,7 @@ mod tests {
         l.tell("extract", json!({"state":"done","path":"/games/game","written":200,"files":1}));
         assert_eq!(text(l.job(0), "status"), "complete");
 
-        for _ in 0..5 { l.click("rar-password-remove:0", json!({})); }
+        for _ in 0..DEFAULT_RAR_PASSWORDS.len() { l.click("rar-password-remove:0", json!({})); }
         let saved: Value = serde_json::from_str(&l.files[SETTINGS]).unwrap();
         assert_eq!(saved["rarPasswords"], json!([]));
         let mut app = App::new();

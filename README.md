@@ -156,7 +156,7 @@ Standalone mode adds the Orbit Store `catalogue-v8.enc` feed by default. Additio
 
 ### RAR passwords
 
-The **RAR passwords** tab starts with `www.DLPSGAME.COM`, `[DLPSGAME.COM]`, `DLPSGAME.COM`, `dlpsgame.com`, and `downloadgameps3.com`, in that order. Add passwords at the end of the list or remove any entry, including defaults; changes persist across restarts, including an empty list.
+The **RAR passwords** tab starts with `www.DLPSGAME.COM`, `[DLPSGAME.COM]`, `DLPSGAME.COM`, `dlpsgame.com`, `downloadgameps3.com`, and `hako`, in that order. Add passwords at the end of the list or remove any entry, including defaults; changes persist across restarts, including an empty list.
 
 For downloads handled directly by the plugin, a RAR password error triggers sequential retries with the saved passwords. A catalogue password is used first when supplied. Each saved password is tried once per attempt; if all fail, Downloads offers manual password entry. Pressing **Retry** starts the current saved list again from the first password. Other extraction errors do not trigger password retries. Orbit-managed downloads use Orbit's extraction settings. RAR decryption support depends on the launcher's installed archive extractor.
 
