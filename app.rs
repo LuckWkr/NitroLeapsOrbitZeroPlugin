@@ -2002,6 +2002,20 @@ mod tests {
         l.tell("download", json!({"state":"failed","error":"403"})).unwrap();
         l.app.jobs[0].as_object_mut().unwrap().remove("page");
         assert!(l.app.job_page(&l.app.jobs[0]).is_none(), "the catalogue does not say which file this page gives");
+        let legacy = l.click("tab:Downloads", json!({}));
+        assert!(has(&legacy, &format!("job:refresh-link:{id}")) && has(&legacy, &format!("refresh-page:{id}")));
+        let before = l.other.iter().filter(|q| q["type"] == "download_page").count();
+        l.click(&format!("job:refresh-link:{id}"), json!({}));
+        assert_eq!(l.other.iter().filter(|q| q["type"] == "download_page").count(), before, "never guess another release's page");
+        l.click(&format!("job:refresh-link:{id}"), json!({format!("refresh-page:{id}"): "https://akirabox.com/exact-file"}));
+        let asked = l.other.iter().rfind(|q| q["type"] == "download_page").unwrap().clone();
+        assert_eq!(asked["url"], "https://akirabox.com/exact-file");
+        l.send(json!({"type":"download_page","task":asked["task"],"ok":true,"url":"https://cdn.example/refreshed.pkg","file":"Game One.pkg"}));
+        assert_eq!(text(l.job(0), "source"), "https://cdn.example/refreshed.pkg");
+        assert_eq!(text(&l.saved_jobs()[0], "page"), "https://akirabox.com/exact-file");
+        assert_eq!(l.app.jobs.len(), 1);
+        l.tell("download", json!({"state":"failed","error":"401"}));
+        l.app.jobs[0].as_object_mut().unwrap().remove("page");
         // The game has the same file on two hosts and another file on this one: the page is this file's, on the link's host.
         let (g, r) = (0..l.app.groups.len()).flat_map(|g| (0..l.app.groups[g].1.len()).map(move |r| (g, r))).find(|&(g, r)| text(&l.app.groups[g].1[r], "url") == "https://akirabox.com/abc/file").unwrap();
         let mut viking = l.app.groups[g].1[r].clone();

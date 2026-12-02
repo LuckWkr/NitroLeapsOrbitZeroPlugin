@@ -842,6 +842,10 @@ impl App {
             if ["paused", "cancelled"].contains(&status) { controls.push(act("resume", "Resume")); }
             if status == "error" { controls.push(act("retry", "Retry")); }
             if self.can_refresh_link(job) {
+                if self.job_page(job).is_none() {
+                    about.push(input(format!("refresh-page:{id}"), "Original download page for this file", "", 460.0));
+                    about.push(styled("This download has no saved source page. Paste its original file page to retrieve a fresh URL.", "small"));
+                }
                 controls.push(json!({"type":"button","id":format!("job:refresh-link:{id}"),"text":"Refresh link","hint":"Opens the download page again to get a new link; what was downloaded is kept"}));
             }
             if status == "error" && job["askPassword"] == true {

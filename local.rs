@@ -413,6 +413,9 @@ impl App {
             return Some((text(job, "page").to_owned(), or(text(job, "pageTitle"), text(job, "title")).to_owned()));
         }
         let releases = &self.groups.iter().find(|(g, _)| g == text(job, "gameId") && !g.is_empty())?.1;
+        if let Some(release) = releases.iter().find(|r| text(r, "url") == text(job, "source") && link_kind(text(r, "url")) == Ok("web")) {
+            return Some((text(release, "url").to_owned(), format!("{}: {}", or_host(release), text(release, "title"))));
+        }
         // A game has several downloads, on several hosts: the page is the one of
         // this file, on the host the link was on. Another file would be continued onto this one.
         let name = text(job, "filename").to_lowercase();
@@ -426,7 +429,7 @@ impl App {
     /// Whether a download that stopped can get a new link from its host page.
     pub(crate) fn can_refresh_link(&self, job: &Value) -> bool {
         self.context["download_page"] == true && matches!(text(job, "status"), "paused" | "cancelled" | "error")
-            && text(job, "delivery") != "torbox" && text(job, "path").is_empty() && self.job_page(job).is_some()
+            && text(job, "delivery") != "torbox" && text(job, "path").is_empty()
     }
 
     /// Delete download `i`'s file from its folder, and what came of one that
@@ -543,6 +546,8 @@ impl App {
             // The file's name stays, so what was downloaded is continued.
             self.error.clear();
             self.set(i, "source", json!(url));
+            self.set(i, "page", release["page"].clone());
+            self.set(i, "pageTitle", release["pageTitle"].clone());
             self.restart(i);
             self.save_jobs();
             self.pump();
@@ -802,6 +807,12 @@ impl App {
             // A magnet goes through TorBox whatever was chosen; a link goes the chosen way.
             let source = if link.is_empty() || (delivery == "torbox" && !magnet.is_empty()) { magnet } else { link };
             self.add_job(text(&release, "title"), text(&release, "gameId"), source, &delivery, text(&release, "password"), "")?;
+            if delivery != "torbox" && link_kind(link) == Ok("web") {
+                let i = self.jobs.len() - 1;
+                self.set(i, "page", json!(link));
+                self.set(i, "pageTitle", json!(format!("{}: {}", or_host(&release), text(&release, "title"))));
+                self.save_jobs();
+            }
             self.page = DOWNLOADS.into();
             self.download_group = "All".into();
             self.detail = None;
@@ -900,13 +911,20 @@ impl App {
             }
             "refresh-link" => {
                 if !self.can_refresh_link(&self.jobs[i]) { return Err("This download has no page to get a new link from".into()); }
-                let (url, title) = self.job_page(&self.jobs[i]).ok_or("The page this download came from is not known")?;
+                let (url, title) = match self.job_page(&self.jobs[i]) {
+                    Some(page) => page,
+                    None => {
+                        let url = text(fields, &format!("refresh-page:{}", text(&self.jobs[i], "id"))).trim();
+                        if link_kind(url) != Ok("web") { return Err("Enter the original HTTPS download page for this file, then press Refresh link".into()); }
+                        (url.to_owned(), text(&self.jobs[i], "title").to_owned())
+                    }
+                };
                 if let Some((task, _)) = self.page_wait.take() { self.requests_push(json!({"type":"cancel","task":task})); }
                 self.counter += 1;
                 let task = format!("page|{}", self.counter);
                 self.requests_push(json!({"type":"download_page","task":task,"url":url,"title":title}));
                 self.requests_push(json!({"type":"status","text":"Start the download on the page: its new link is used for this download."}));
-                self.page_wait = Some((task, json!({"refreshJob":text(&self.jobs[i], "id")})));
+                self.page_wait = Some((task, json!({"refreshJob":text(&self.jobs[i], "id"),"page":url,"pageTitle":title})));
                 return Ok(());
             }
             "archive-password" => {
