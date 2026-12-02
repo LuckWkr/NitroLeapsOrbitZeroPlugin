@@ -1,6 +1,6 @@
 //! What the plugin draws: its three pages as the launcher's widgets.
 
-use crate::app::{App, Mode, ACCOUNTS, BROWSE, CONFIG, DEVICES, DOWNLOADS, TERMINAL, ZERO_PORT};
+use crate::app::{App, Mode, ACCOUNTS, BROWSE, CONFIG, DEVICES, DOWNLOADS, RAR_PASSWORDS, TERMINAL, ZERO_PORT};
 use crate::local::{is_archive, is_package};
 use crate::{filter_text, list, local_job_path, release_format, size, text, PAGE_SIZE};
 use serde_json::{json, Value};
@@ -90,11 +90,22 @@ fn number(value: &Value, key: &str) -> f64 { value.get(key).and_then(Value::as_f
 fn or<'a>(value: &'a str, none: &'a str) -> &'a str { if value.is_empty() { none } else { value } }
 
 impl App {
+    fn rar_passwords_page(&self, widgets: &mut Vec<Value>) {
+        widgets.push(heading(RAR_PASSWORDS));
+        widgets.push(label("Password-protected RAR downloads try these passwords in order. Add or remove passwords below; changes are saved automatically."));
+        if self.mode != Mode::Local { widgets.push(styled("Automatic retries apply to downloads handled by this plugin. Orbit manages extraction for its own downloads.", "small")); }
+        for (index, password) in self.rar_passwords.iter().enumerate() {
+            widgets.push(row(vec![styled(format!("{}. {}", index + 1, password), "mono"), button(format!("rar-password-remove:{index}"), "Remove")]));
+        }
+        if self.rar_passwords.is_empty() { widgets.push(label("No saved passwords. If a RAR needs one, you can enter it in Downloads.")); }
+        widgets.push(row(vec![input(self.used("rar_password"), "New password", "", 300.0), button("rar-password-add", "Add password")]));
+    }
+
     pub(crate) fn render(&self) -> Vec<Value> {
         let tab = |name: &str| json!({"type":"button","id":format!("tab:{name}"),"text":name,"primary":self.page == name});
         let mut widgets = vec![
             json!({"type":"title","text":"Orbit Store","subtitle":self.page}),
-            row(vec![tab(BROWSE), tab(DOWNLOADS), tab(ACCOUNTS), tab(CONFIG), button("refresh", "Refresh")]),
+            row(vec![tab(BROWSE), tab(DOWNLOADS), tab(ACCOUNTS), tab(RAR_PASSWORDS), tab(CONFIG), button("refresh", "Refresh")]),
             styled(if self.busy() { format!("{} · working…", self.notice) } else { self.notice.clone() }, "weak"),
         ];
         if !self.offline.is_empty() { widgets.push(styled(if self.mode == Mode::Local { self.offline.clone() } else { format!("Orbit: {}", self.offline) }, "error")); }
@@ -125,6 +136,7 @@ impl App {
         let mut page = Vec::new();
         let mut place = format!("page:{}", self.page);
         match self.page.as_str() {
+            RAR_PASSWORDS => self.rar_passwords_page(&mut page),
             CONFIG => self.config_page(&mut page),
             DEVICES => self.devices_page(&mut page),
             ACCOUNTS => self.accounts_page(&mut page),
@@ -464,8 +476,7 @@ impl App {
             if status == "complete" {
                 match local_job_path(job, &locations) {
                     Some(path) => {
-                        let lower = path.to_lowercase();
-                        if lower.ends_with(".pkg") || lower.ends_with(".ffpkg") { controls.push(json!({"type":"button","id":format!("job:install-local:{id}"),"text":"Install in NitroLeaps","primary":true})); }
+                        if is_package(&path) && !self.path_in_library(&path) { controls.push(json!({"type":"button","id":format!("job:install-local:{id}"),"text":"Install in NitroLeaps","primary":true})); }
                         about.push(styled(format!("Shared file: {path}"), "mono"));
                     }
                     None => about.push(styled("This job has no accessible shared-library mapping.", "small")),
@@ -741,8 +752,7 @@ impl App {
             if status == "error" { controls.push(act("retry", "Retry")); }
             if status == "complete" && job["onPs5"] != true {
                 if let Some(path) = self.zero_files[id].as_str() {
-                    let lower = path.to_lowercase();
-                    if lower.ends_with(".pkg") || lower.ends_with(".ffpkg") { controls.push(json!({"type":"button","id":format!("job:install-local:{id}"),"text":"Install in NitroLeaps","primary":true})); }
+                    if is_package(&path) && !self.path_in_library(&path) { controls.push(json!({"type":"button","id":format!("job:install-local:{id}"),"text":"Install in NitroLeaps","primary":true})); }
                     about.push(styled(format!("Kept on this computer: {path}"), "mono"));
                 }
                 if job["toPs5"] != true { controls.push(enabled(format!("job:send:{id}"), "Send to PS5", !drives.is_empty())); }
@@ -847,7 +857,7 @@ impl App {
             }
             if status == "complete" {
                 let (output, file) = (text(job, "output"), text(job, "path"));
-                if is_package(output) { controls.push(json!({"type":"button","id":format!("job:install-local:{id}"),"text":"Install in NitroLeaps","primary":true})); }
+                if is_package(output) && !self.path_in_library(output) { controls.push(json!({"type":"button","id":format!("job:install-local:{id}"),"text":"Install in NitroLeaps","primary":true})); }
                 controls.push(act("open", "Show folder"));
                 about.push(styled(output, "mono"));
                 if is_archive(file) && output != file && job["archiveDeleted"] != true { about.push(styled(format!("The archive is kept as {file}; delete it when you no longer need it."), "small")); }

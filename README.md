@@ -46,7 +46,7 @@ Nothing to set up. The plugin opens on **Downloads**:
 
 - **Add a link**: an `https://` link to a file, a magnet link, or an `https://` link to a `.torrent` file, with an optional title. **Direct** fetches an https link with the launcher's `download` request. **TorBox** hands the link, magnet or torrent to your TorBox account (`webdl/createwebdownload`, `torrents/createtorrent`), waits until TorBox has it, asks for the link to the result (`requestdl`) and downloads that. Magnets and torrents always go through TorBox. A torrent of several files comes as one zip.
 - **Archives** (zip, 7z, rar, tar and their compressed forms) are unpacked when they arrive, with the launcher's `extract` request, into a new folder named after the download and its id. If an archive needs a password, the failed download asks for it. Once the game is out the archive is deleted; removing a download that did not finish from the list deletes what came of it (both need a launcher with the `delete` request; an older one leaves the files). Split archives are not read by the launcher.
-- **Packages** (`.pkg`, `.ffpkg`) get **Install in NitroLeaps**; everything gets **Show folder**.
+- **Packages** (`.pkg`, `.ffpkg`) saved outside the NitroLeaps library folders get **Install in NitroLeaps**; everything gets **Show folder**.
 - **Controls**: pause, resume, retry, cancel, remove from the list. Two files download at a time; the others wait. A paused or failed download continues its part file. The plugin cannot delete files: what was downloaded stays in the download folder.
 - Downloads are kept in the plugin's state folder and go on from their step when the launcher starts again.
 
@@ -153,3 +153,9 @@ Standalone mode adds the Orbit Store `catalogue-v8.enc` feed by default. Additio
 # nitroleaps
 # nitroleaps
 # nitroleaps
+
+### RAR passwords
+
+The **RAR passwords** tab starts with `www.DLPSGAME.COM`, `[DLPSGAME.COM]`, `DLPSGAME.COM`, `dlpsgame.com`, and `downloadgameps3.com`, in that order. Add passwords at the end of the list or remove any entry, including defaults; changes persist across restarts, including an empty list.
+
+For downloads handled directly by the plugin, a RAR password error triggers sequential retries with the saved passwords. A catalogue password is used first when supplied. Each saved password is tried once per attempt; if all fail, Downloads offers manual password entry. Pressing **Retry** starts the current saved list again from the first password. Other extraction errors do not trigger password retries. Orbit-managed downloads use Orbit's extraction settings. RAR decryption support depends on the launcher's installed archive extractor.

@@ -620,6 +620,22 @@ impl App {
                 }
             },
             "failed" => {
+                let error = text(message, "error").to_lowercase();
+                let password_error = ["password", "passphrase", "encrypted", "encryption"].iter().any(|word| error.contains(word));
+                if kind == "x" && text(&self.jobs[i], "path").to_lowercase().ends_with(".rar") && password_error {
+                    let mut tried: Vec<String> = list(&self.jobs[i]["rarPasswordsTried"], &[]).iter().filter_map(Value::as_str).map(str::to_owned).collect();
+                    let current = text(&self.jobs[i], "password").to_owned();
+                    if !current.is_empty() && !tried.contains(&current) { tried.push(current); }
+                    if let Some(password) = self.rar_passwords.iter().find(|p| !tried.contains(p)).cloned() {
+                        tried.push(password.clone());
+                        self.set(i, "rarPasswordsTried", json!(tried));
+                        self.set(i, "password", json!(password));
+                        self.set(i, "askPassword", json!(false));
+                        self.restart(i);
+                        self.save_jobs();
+                        return true;
+                    }
+                }
                 self.fail(i, Some(text(message, "error")).filter(|e| !e.is_empty()).unwrap_or("The launcher could not finish this.").to_owned());
                 // A wrong or missing password is the usual reason.
                 if kind == "x" { self.set(i, "askPassword", json!(true)); }
@@ -874,6 +890,12 @@ impl App {
             }
             "resume" | "retry" => {
                 if !matches!(status.as_str(), "paused" | "cancelled" | "error") { return Err("This download is running".into()); }
+                if action == "retry" && text(&self.jobs[i], "path").to_lowercase().ends_with(".rar") {
+                    self.set(i, "rarPasswordsTried", json!([]));
+                    let password = self.rar_passwords.first().cloned().unwrap_or_default();
+                    self.set(i, "password", json!(password));
+                    self.set(i, "askPassword", json!(false));
+                }
                 self.restart(i);
             }
             "refresh-link" => {

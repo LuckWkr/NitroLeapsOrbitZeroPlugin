@@ -18,6 +18,8 @@ pub const DOWNLOADS: &str = "Downloads";
 pub const ACCOUNTS: &str = "Sources & accounts";
 pub const DEVICES: &str = "Devices";
 pub const CONFIG: &str = "Config";
+pub const RAR_PASSWORDS: &str = "RAR passwords";
+pub const DEFAULT_RAR_PASSWORDS: [&str; 5] = ["www.DLPSGAME.COM", "[DLPSGAME.COM]", "DLPSGAME.COM", "dlpsgame.com", "downloadgameps3.com"];
 
 /// What the plugin talks to.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -173,6 +175,7 @@ pub struct App {
     pub(crate) torbox_error: String,
     /// Standalone mode: the library folder downloads go to ("": the launcher's download folder).
     pub(crate) download_folder: String,
+    pub(crate) rar_passwords: Vec<String>,
     /// A folder the user named that the launcher was asked to add to the library.
     pub(crate) folder_wanted: String,
     /// Standalone mode's favourites and saved filters while an Orbit connection is in use.
@@ -205,6 +208,7 @@ impl App {
             filters: default_filters(), matches: vec![], shown: PAGE_SIZE, list_round: 0, zero_more: false, download_offset: 0, download_group: "All".into(),
             detail: None, detail_release: None, detail_release_idx: None, detail_delivery: None, confirm: None, max_active: crate::local::DEFAULT_ACTIVE, loading: None, page_wait: None, generation: 0, refreshing: 0, force: false, again: None, acting: 0, timer: 0,
             timer_armed: false, timer_ms: 0, finished: BTreeSet::new(), secret_round: 0, used_round: 0, settings_asked: false, requests: vec![],
+            rar_passwords: DEFAULT_RAR_PASSWORDS.iter().map(|p| (*p).to_owned()).collect(),
             catalogues: vec![], counter: 0, always_torbox: false, torbox_error: String::new(), download_folder: String::new(), folder_wanted: String::new(), kept_favorites: vec![], kept_saved: vec![],
         }
     }
@@ -216,6 +220,7 @@ impl App {
         if was_local && mode != Mode::Local { self.local_suspend(); }
         let (favorites, saved) = if was_local { (std::mem::take(&mut self.favorites), std::mem::take(&mut self.saved)) } else { (std::mem::take(&mut self.kept_favorites), std::mem::take(&mut self.kept_saved)) };
         *self = Self {
+            rar_passwords: std::mem::take(&mut self.rar_passwords),
             catalogues: std::mem::take(&mut self.catalogues), counter: self.counter, always_torbox: self.always_torbox, max_active: self.max_active, download_folder: std::mem::take(&mut self.download_folder), kept_favorites: favorites, kept_saved: saved,
             mode, zero_port: self.zero_port, zero_token: std::mem::take(&mut self.zero_token), zero_actions: self.zero_actions, zero_auto: self.zero_auto,
             server: std::mem::take(&mut self.server), token: std::mem::take(&mut self.token), configured: self.configured,
@@ -257,6 +262,14 @@ impl App {
             if !folder.is_empty() && !all.iter().any(|a| a == folder) { all.push(folder.to_owned()); }
         }
         all
+    }
+
+    /// Whether a saved file is already inside a launcher library folder.
+    pub(crate) fn path_in_library(&self, path: &str) -> bool {
+        let path = crate::normalize_path(path);
+        !path.is_empty() && crate::library_roots(&self.context).iter().any(|root| {
+            path == *root || path.starts_with(&format!("{}/", root.trim_end_matches('/')))
+        })
     }
 
     /// Where standalone downloads go: the library folder the user chose,
@@ -357,6 +370,9 @@ impl App {
                 self.always_torbox = saved["alwaysTorbox"] == true;
                 self.max_active = saved["simultaneousDownloads"].as_u64().map_or(crate::local::DEFAULT_ACTIVE, |n| (n as usize).clamp(1, crate::local::MOST_ACTIVE));
                 self.download_folder = text(&saved, "downloadFolder").to_owned();
+                if let Some(passwords) = saved["rarPasswords"].as_array() {
+                    self.rar_passwords = passwords.iter().filter_map(Value::as_str).filter(|p| !p.is_empty() && p.len() <= 256 && !p.chars().any(char::is_control)).map(str::to_owned).collect();
+                }
                 let mut catalogue_urls: Vec<String> = list(&saved["catalogues"], &[]).iter().filter_map(Value::as_str).filter(|u| crate::local::link_kind(u) == Ok("web")).map(str::to_owned).collect();
                 if catalogue_urls.is_empty() && saved.get("catalogues").is_none() && self.configured { catalogue_urls.push(crate::local::DEFAULT_CATALOGUE_URL.to_owned()); }
                 self.catalogues = catalogue_urls.iter().map(|url| {
@@ -401,7 +417,7 @@ impl App {
     pub(crate) fn save(&mut self) {
         let local = self.mode == Mode::Local;
         let mode = match self.mode { Mode::Local => "local", Mode::Zero => "zero", Mode::Console => "console" };
-        let settings = json!({"mode":mode,"counter":self.counter,"alwaysTorbox":self.always_torbox,"simultaneousDownloads":self.max_active,"downloadFolder":self.download_folder,
+        let settings = json!({"mode":mode,"counter":self.counter,"alwaysTorbox":self.always_torbox,"simultaneousDownloads":self.max_active,"downloadFolder":self.download_folder,"rarPasswords":self.rar_passwords,
             "catalogues":self.catalogues.iter().map(|c| c.url.as_str()).collect::<Vec<_>>(),
             "favorites":if local { &self.favorites } else { &self.kept_favorites },"presets":if local { &self.saved } else { &self.kept_saved },"zeroPort":self.zero_port,"zeroToken":self.zero_token,
             "zeroActions":self.zero_actions,"zeroAuto":self.zero_auto,"server":if self.configured { self.server.as_str() } else { "" },"token":self.token,"mounts":self.mounts});
@@ -749,8 +765,8 @@ impl App {
         let empty = json!({});
         let fields = message.get("fields").unwrap_or(&empty);
         // Typing in a field and choices read when a button is pressed change nothing.
-        let known = ["games:", "tab:", "filter:", "details:", "favorite:", "preset:", "delete-preset:", "job:", "account:", "catalogue-remove:", "release:", "delivery:", "slots:"].iter().any(|p| id.starts_with(p))
-            || matches!(id, "refresh" | "console-connect" | "zero-connect" | "zero-disconnect" | "local-connect" | "catalogue-add" | "torbox-pref" | "download_folder" | "folder-use" | "pair" | "map" | "unmap" | "apply" | "reset" | "back" | "save-filter" | "download" | "add-folder"
+        let known = ["rar-password-remove:", "games:", "tab:", "filter:", "details:", "favorite:", "preset:", "delete-preset:", "job:", "account:", "catalogue-remove:", "release:", "delivery:", "slots:"].iter().any(|p| id.starts_with(p))
+            || matches!(id, "rar-password-add" | "refresh" | "console-connect" | "zero-connect" | "zero-disconnect" | "local-connect" | "catalogue-add" | "torbox-pref" | "download_folder" | "folder-use" | "pair" | "map" | "unmap" | "apply" | "reset" | "back" | "save-filter" | "download" | "add-folder"
                 | "provider" | "add-link" | "cancel-browser" | "download_group" | "jobs-next" | "jobs-previous" | "confirm" | "dismiss" | "sources-save")
             || (id == "query" && message["submit"] == true);
         if !known { return false; }
@@ -762,6 +778,21 @@ impl App {
 
     fn act(&mut self, id: &str, message: &Value, fields: &Value) -> Result<(), String> {
         let field = |name: &str| text(fields, name);
+        if id == "rar-password-add" {
+            let password = text(fields, &self.used("rar_password"));
+            if password.is_empty() || password.len() > 256 || password.chars().any(char::is_control) { return Err("Enter a password of 1–256 bytes without control characters".into()); }
+            if !self.rar_passwords.iter().any(|p| p == password) { self.rar_passwords.push(password.to_owned()); }
+            self.clear_used();
+            self.save();
+            return Ok(());
+        }
+        if let Some(index) = id.strip_prefix("rar-password-remove:") {
+            if let Some(index) = index.parse::<usize>().ok().filter(|i| *i < self.rar_passwords.len()) {
+                self.rar_passwords.remove(index);
+                self.save();
+            }
+            return Ok(());
+        }
         if id == "zero-connect" || id == "zero-disconnect" { return self.zero_connect(id == "zero-connect", fields); }
         if id == "local-connect" { return self.local_connect(); }
         if self.mode == Mode::Local && self.local_act(id, fields)? { return Ok(()); }
@@ -769,7 +800,7 @@ impl App {
             return self.zero_act(id, fields);
         }
         if let Some(tab) = id.strip_prefix("tab:") {
-            if ![BROWSE, DOWNLOADS, ACCOUNTS, DEVICES, CONFIG].contains(&tab) { return Ok(()); }
+            if ![BROWSE, DOWNLOADS, ACCOUNTS, DEVICES, CONFIG, RAR_PASSWORDS].contains(&tab) { return Ok(()); }
             self.page = tab.into();
             self.detail = None;
             // Downloads opens on all of them, whatever was shown last.
@@ -1256,7 +1287,7 @@ mod tests {
         assert_eq!(o.last_post(), ("/downloads/j1/cancel".to_owned(), json!({"deletePartial":true})));
 
         let finished = o.send(json!({"type":"event","id":"download_group","value":"Finished","fields":{}})).unwrap();
-        assert!(says(&finished, "Shared file: /games/two.pkg") && has(&finished, "job:install-local:j2") && has(&finished, "job:forget:j2"));
+        assert!(says(&finished, "Shared file: /games/two.pkg") && !has(&finished, "job:install-local:j2") && has(&finished, "job:forget:j2"));
         o.click("job:install-local:j2", json!({}));
         assert_eq!(o.other.last().unwrap(), &json!({"type":"install_package","path":"/games/two.pkg","title":"Second Game"}));
         o.click("job:forget:j2", json!({}));
@@ -1583,7 +1614,7 @@ mod tests {
         let pause = z.calls.iter().rev().find(|c| c.0 == "POST").unwrap();
         assert_eq!((pause.1.as_str(), &pause.2, pause.3.as_str()), ("/jobs/computer:aaaaaaaaaaaaaaaa/actions", &json!({"action":"pause"}), "nitroleaps-8"));
         let finished = z.send(json!({"type":"event","id":"download_group","value":"Finished","fields":{}})).unwrap();
-        assert!(says(&finished, "Kept on this computer: /Users/me/PS5/two.pkg") && has(&finished, "job:install-local:computer:bbbbbbbbbbbbbbbb") && has(&finished, "job:send:computer:bbbbbbbbbbbbbbbb"));
+        assert!(says(&finished, "Kept on this computer: /Users/me/PS5/two.pkg") && !has(&finished, "job:install-local:computer:bbbbbbbbbbbbbbbb") && has(&finished, "job:send:computer:bbbbbbbbbbbbbbbb"));
         z.click("job:install-local:computer:bbbbbbbbbbbbbbbb", json!({}));
         assert_eq!(z.other.last().unwrap(), &json!({"type":"install_package","path":"/Users/me/PS5/two.pkg","title":"Second Game"}));
         z.click("job:send:computer:bbbbbbbbbbbbbbbb", json!({"send_drive":"computer"}));
@@ -1750,6 +1781,59 @@ mod tests {
 
         fn job(&self, n: usize) -> &Value { &self.app.jobs[n] }
         fn saved_jobs(&self) -> Value { serde_json::from_str(&self.files[crate::local::JOBS]).unwrap() }
+    }
+
+    #[test]
+    fn rar_passwords_are_editable_persisted_and_tried_in_order() {
+        let mut l = Launcher::new();
+        l.start();
+        let page = l.click("tab:RAR passwords", json!({}));
+        for password in DEFAULT_RAR_PASSWORDS { assert!(says(&page, password)); }
+        l.click("add-link", json!({l.app.used("download_link"): "https://files.example/game.RAR", "delivery":"direct"}));
+        l.tell("download", json!({"state":"done","received":100,"path":"/games/game.RAR"}));
+        assert!(l.extractions[0].get("password").is_none());
+        for (index, password) in DEFAULT_RAR_PASSWORDS.iter().enumerate() {
+            let stale_task = l.extractions.last().unwrap()["task"].clone();
+            l.tell("extract", json!({"state":"failed","error":"Incorrect passphrase"}));
+            assert_eq!(l.extractions.len(), index + 2);
+            assert_eq!(text(l.extractions.last().unwrap(), "password"), *password);
+            assert_eq!(text(l.job(0), "status"), "extracting");
+            l.send(json!({"type":"extract","task":stale_task,"state":"failed","error":"Incorrect passphrase"}));
+            assert_eq!(l.extractions.len(), index + 2, "stale failures cannot skip passwords");
+        }
+        l.tell("extract", json!({"state":"failed","error":"Incorrect password"}));
+        let failed = l.click("tab:Downloads", json!({}));
+        assert_eq!(text(l.job(0), "status"), "error");
+        let id = text(l.job(0), "id").to_owned();
+        assert!(has(&failed, &format!("job:archive-password:{id}")));
+        // Every explicit retry starts a fresh pass, including the first password.
+        for _ in 0..2 {
+            l.click(&format!("job:retry:{id}"), json!({}));
+            for password in DEFAULT_RAR_PASSWORDS {
+                assert_eq!(text(l.extractions.last().unwrap(), "password"), password);
+                assert_eq!(text(l.job(0), "status"), "extracting");
+                l.tell("extract", json!({"state":"failed","error":"Incorrect password"}));
+            }
+            assert_eq!(text(l.job(0), "status"), "error");
+            assert_eq!(l.job(0)["askPassword"], true);
+        }
+        l.click(&format!("job:archive-password:{id}"), json!({l.app.secret("archive_password"): "custom"}));
+        assert_eq!(text(l.extractions.last().unwrap(), "password"), "custom");
+        l.tell("extract", json!({"state":"done","path":"/games/game","written":200,"files":1}));
+        assert_eq!(text(l.job(0), "status"), "complete");
+
+        for _ in 0..5 { l.click("rar-password-remove:0", json!({})); }
+        let saved: Value = serde_json::from_str(&l.files[SETTINGS]).unwrap();
+        assert_eq!(saved["rarPasswords"], json!([]));
+        let mut app = App::new();
+        app.handle(&json!({"type":"state","name":SETTINGS,"text":saved.to_string()}));
+        assert!(app.rar_passwords.is_empty(), "removing all defaults survives restart");
+        l.click("rar-password-add", json!({l.app.used("rar_password"): "my password"}));
+        let saved: Value = serde_json::from_str(&l.files[SETTINGS]).unwrap();
+        app.handle(&json!({"type":"state","name":SETTINGS,"text":saved.to_string()}));
+        assert_eq!(app.rar_passwords, ["my password"]);
+        app.reset(Mode::Zero);
+        assert_eq!(app.rar_passwords, ["my password"]);
     }
 
     #[test]
@@ -2044,7 +2128,11 @@ mod tests {
         assert_eq!((text(l.job(0), "status"), text(l.job(0), "output"), l.extractions.len()), ("complete", "/games/Game One.pkg", 0));
         assert_eq!(text(&l.saved_jobs()[0], "status"), "complete", "the list is saved");
         let finished = l.send(json!({"type":"event","id":"download_group","value":"Finished","fields":{}})).unwrap();
-        assert!(has(&finished, &format!("job:install-local:{id}")) && says(&finished, "/games/Game One.pkg"));
+        assert!(!has(&finished, &format!("job:install-local:{id}")) && says(&finished, "/games/Game One.pkg"));
+        l.app.context["library_roots"] = json!(["/elsewhere"]);
+        l.app.context["games_dir"] = json!("/elsewhere");
+        let outside = l.click("tab:Downloads", json!({}));
+        assert!(has(&outside, &format!("job:install-local:{id}")));
         l.click(&format!("job:install-local:{id}"), json!({}));
         assert_eq!(l.other.last().unwrap(), &json!({"type":"install_package","path":"/games/Game One.pkg","title":"Game One"}));
         l.click(&format!("job:open:{id}"), json!({}));
