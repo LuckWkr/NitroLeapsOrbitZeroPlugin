@@ -121,6 +121,21 @@ fn url_file(url: &str) -> String {
     unescape(rest.split_once('/').map_or("", |(_, p)| p).rsplit('/').next().unwrap_or(""), false)
 }
 
+/// Open Archive.org's item page instead of its protected file endpoint.
+fn archive_item_page(link: &str) -> Option<String> {
+    let url = url::Url::parse(link).ok()?;
+    let host = url.host_str()?;
+    if url.scheme() != "https" || !(host == "archive.org" || host.ends_with(".archive.org")) { return None; }
+    let parts: Vec<_> = url.path_segments()?.collect();
+    let item = match parts.as_slice() {
+        ["download" | "details", item, ..] => *item,
+        [disk, "items", item, ..] if disk.chars().all(|c| c.is_ascii_digit()) && !disk.is_empty() => *item,
+        _ => return None,
+    };
+    if item.is_empty() { return None; }
+    Some(format!("https://archive.org/details/{item}"))
+}
+
 /// `name` without its last extension.
 fn stem(name: &str) -> &str {
     name.rfind('.').filter(|i| *i > 0 && name.len() - i <= 8).map_or(name, |i| &name[..i])
@@ -410,7 +425,10 @@ impl App {
     /// the one kept with the download, else the game's in the catalogue.
     pub(crate) fn job_page(&self, job: &Value) -> Option<(String, String)> {
         if text(job, "page").starts_with("https://") {
-            return Some((text(job, "page").to_owned(), or(text(job, "pageTitle"), text(job, "title")).to_owned()));
+            return Some((archive_item_page(text(job, "page")).unwrap_or_else(|| text(job, "page").to_owned()), or(text(job, "pageTitle"), text(job, "title")).to_owned()));
+        }
+        if let Some(page) = archive_item_page(text(job, "source")) {
+            return Some((page, format!("Archive.org: {}", text(job, "title"))));
         }
         let releases = &self.groups.iter().find(|(g, _)| g == text(job, "gameId") && !g.is_empty())?.1;
         if let Some(release) = releases.iter().find(|r| text(r, "url") == text(job, "source") && link_kind(text(r, "url")) == Ok("web")) {
@@ -542,6 +560,15 @@ impl App {
                 self.error = if why.is_empty() || why == "cancelled" { String::new() } else { format!("The download page: {why}") };
                 self.requests_push(json!({"type":"status","text":"No download was started on the page: the link was not changed."}));
                 return true;
+            }
+            // An item page can list several files; never resume a different file into this one.
+            if archive_item_page(text(&release, "page")).is_some() {
+                let expected = url_file(text(&self.jobs[i], "source"));
+                let captured = if text(message, "file").is_empty() { url_file(url) } else { text(message, "file").to_owned() };
+                if expected.is_empty() || captured != expected {
+                    self.error = format!("Choose the original file ({}) on the Archive.org page. The download link was not changed.", text(&self.jobs[i], "filename"));
+                    return true;
+                }
             }
             // The file's name stays, so what was downloaded is continued.
             self.error.clear();
@@ -919,6 +946,8 @@ impl App {
                         (url.to_owned(), text(&self.jobs[i], "title").to_owned())
                     }
                 };
+                let url = archive_item_page(&url).unwrap_or(url);
+                let title = format!("{title} — {}", text(&self.jobs[i], "filename"));
                 if let Some((task, _)) = self.page_wait.take() { self.requests_push(json!({"type":"cancel","task":task})); }
                 self.counter += 1;
                 let task = format!("page|{}", self.counter);

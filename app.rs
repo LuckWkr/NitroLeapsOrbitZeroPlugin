@@ -1987,7 +1987,7 @@ mod tests {
         assert!(has(&failed, &format!("job:refresh-link:{id}")) && has(&failed, &format!("job:retry:{id}")));
         l.click(&format!("job:refresh-link:{id}"), json!({}));
         let asked = l.other.iter().rfind(|q| q["type"] == "download_page").unwrap().clone();
-        assert_eq!((text(&asked, "url"), text(&asked, "title")), ("https://akirabox.com/abc/file", "AkiraBox: Game One"));
+        assert_eq!((text(&asked, "url"), text(&asked, "title")), ("https://akirabox.com/abc/file", "AkiraBox: Game One — Game One.pkg"));
         // Closed without a download: the download stays as it was.
         l.send(json!({"type":"download_page","task":asked["task"],"ok":false,"error":"cancelled"})).unwrap();
         assert_eq!((text(l.job(0), "status"), text(l.job(0), "source"), l.downloads.len()), ("error", "https://cdn.example/d/9f3a?token=t", 1));
@@ -2031,6 +2031,31 @@ mod tests {
         l.app.groups[g].1.insert(0, viking);
         l.app.jobs[0]["source"] = json!("https://eeur1.akirabox.com/uploads/Game%20One.pkg?access=1");
         assert_eq!(l.app.job_page(&l.app.jobs[0]).unwrap().0, "https://akirabox.to/abc/file");
+    }
+
+    #[test]
+    fn archive_refresh_opens_the_item_page_and_checks_the_file() {
+        let mut l = Launcher::new();
+        l.window = true;
+        l.start();
+        let source = "https://archive.org/download/example-item/Game%20One.pkg";
+        l.click("add-link", json!({l.app.used("download_link"):source,"delivery":"direct"}));
+        l.tell("download", json!({"state":"failed","error":"401"}));
+        let id = text(l.job(0), "id").to_owned();
+        for page in [source, "https://ia800100.us.archive.org/12/items/example-item/Game%20One.pkg"] {
+            l.app.jobs[0]["page"] = json!(page);
+            l.click(&format!("job:refresh-link:{id}"), json!({}));
+            let request = l.other.iter().rfind(|q| q["type"] == "download_page").unwrap().clone();
+            assert_eq!(request["url"], "https://archive.org/details/example-item");
+            l.send(json!({"type":"download_page","task":request["task"],"ok":true,"url":"https://archive.org/download/example-item/Wrong.pkg","file":"Wrong.pkg"}));
+            assert_eq!(text(l.job(0), "source"), source);
+            assert_eq!(text(l.job(0), "status"), "error");
+        }
+        l.click(&format!("job:refresh-link:{id}"), json!({}));
+        let request = l.other.iter().rfind(|q| q["type"] == "download_page").unwrap().clone();
+        l.send(json!({"type":"download_page","task":request["task"],"ok":true,"url":"https://archive.org/download/example-item/Game%20One.pkg?fresh=1","file":"Game One.pkg"}));
+        assert_eq!(text(l.job(0), "status"), "downloading");
+        assert_eq!(l.downloads.len(), 2);
     }
 
     #[test]
