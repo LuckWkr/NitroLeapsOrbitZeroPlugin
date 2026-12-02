@@ -1837,6 +1837,22 @@ mod tests {
     }
 
     #[test]
+    fn unsupported_rar_is_not_treated_as_a_password_failure() {
+        let mut l = Launcher::new();
+        l.start();
+        l.click("add-link", json!({l.app.used("download_link"): "https://files.example/game.rar", "delivery":"direct"}));
+        l.tell("download", json!({"state":"done","received":100,"path":"/games/game.rar"}));
+        l.tell("extract", json!({"state":"failed","error":"tar: Declared dictionary size is not supported.\ntar: Error exit delayed from previous errors."}));
+        let id = text(l.job(0), "id").to_owned();
+        let failed = l.click("tab:Downloads", json!({}));
+        assert!(!has(&failed, &format!("job:archive-password:{id}")));
+        assert_eq!(l.extractions.len(), 1);
+        l.app.jobs[0]["password"] = json!("previous-attempt");
+        l.click(&format!("job:retry:{id}"), json!({}));
+        assert!(l.extractions.last().unwrap().get("password").is_none());
+    }
+
+    #[test]
     fn standalone_is_the_default_and_asks_nothing_of_orbit() {
         let mut l = Launcher::new();
         l.torbox = false;

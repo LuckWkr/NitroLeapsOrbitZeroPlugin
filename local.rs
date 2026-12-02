@@ -100,10 +100,53 @@ fn unescape(s: &str, plus: bool) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// Remove `[DLPSGAME.COM]-`, `[DLPSGAME.COM]`, `DLPSGAME.COM`, or case variations from file names or titles.
+pub fn strip_dlpsgame(s: &str) -> String {
+    let patterns = [
+        "[DLPSGAME.COM]-",
+        "[DLPSGAME.COM]_",
+        "[DLPSGAME.COM] ",
+        "[DLPSGAME.COM]",
+        "DLPSGAME.COM-",
+        "DLPSGAME.COM_",
+        "DLPSGAME.COM",
+    ];
+
+    let mut result = s.to_string();
+    let mut modified = false;
+    for pat in patterns {
+        while let Some(pos) = result.to_lowercase().find(&pat.to_lowercase()) {
+            result.replace_range(pos..pos + pat.len(), "");
+            modified = true;
+        }
+    }
+
+    if !modified {
+        return s.to_string();
+    }
+
+    let mut cleaned = result.trim().to_string();
+    while cleaned.starts_with(['-', '_', ' ']) {
+        cleaned.remove(0);
+    }
+    if let Some(dot_pos) = cleaned.rfind('.') {
+        if dot_pos > 0 {
+            let (stem_part, ext_part) = cleaned.split_at(dot_pos);
+            let trimmed_stem = stem_part.trim_end_matches(['-', '_', ' ']);
+            cleaned = format!("{trimmed_stem}{ext_part}");
+        }
+    } else {
+        cleaned = cleaned.trim_end_matches(['-', '_', ' ']).to_string();
+    }
+
+    if cleaned.is_empty() { s.to_string() } else { cleaned }
+}
+
 /// `raw` as a plain file name the launcher accepts (no folders, not hidden,
 /// at most 180 bytes, its extension kept); `fallback` when nothing is left.
 pub fn file_name(raw: &str, fallback: &str) -> String {
-    let name: String = raw.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '_' } else { c }).collect();
+    let stripped = strip_dlpsgame(raw);
+    let name: String = stripped.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '_' } else { c }).collect();
     let mut name = name.trim().trim_start_matches(['.', ' ']).to_owned();
     if name.len() > 180 {
         let cut = name.rfind('.').filter(|i| name.len() - i <= 12).unwrap_or(name.len());
@@ -118,7 +161,8 @@ pub fn file_name(raw: &str, fallback: &str) -> String {
 fn url_file(url: &str) -> String {
     let path = url.split(['?', '#']).next().unwrap_or("");
     let rest = path.split_once("://").map_or("", |(_, rest)| rest);
-    unescape(rest.split_once('/').map_or("", |(_, p)| p).rsplit('/').next().unwrap_or(""), false)
+    let extracted = unescape(rest.split_once('/').map_or("", |(_, p)| p).rsplit('/').next().unwrap_or(""), false);
+    strip_dlpsgame(&extracted)
 }
 
 /// Open Archive.org's item page instead of its protected file endpoint.
@@ -229,8 +273,9 @@ impl App {
     /// `name`, or a name of its own when another download in the list has it:
     /// two downloads never write the same file.
     fn own_name(&self, i: usize, name: String) -> String {
-        let taken = self.jobs.iter().enumerate().any(|(n, j)| n != i && text(j, "filename").eq_ignore_ascii_case(&name));
-        if taken { file_name(&format!("{} {name}", text(&self.jobs[i], "id")), &name) } else { name }
+        let clean = strip_dlpsgame(&name);
+        let taken = self.jobs.iter().enumerate().any(|(n, j)| n != i && text(j, "filename").eq_ignore_ascii_case(&clean));
+        if taken { file_name(&format!("{} {clean}", text(&self.jobs[i], "id")), &clean) } else { clean }
     }
 
     /// The line under the tabs.
@@ -740,7 +785,9 @@ impl App {
             "torrent" => (String::new(), stem(&file).to_owned()),
             _ => (String::new(), source.split(['?', '&']).find_map(|p| p.strip_prefix("dn=")).map(|n| unescape(n, true)).unwrap_or_default()),
         };
-        let title: String = Some(title.trim()).filter(|t| !t.is_empty()).or(Some(named.trim()).filter(|t| !t.is_empty())).unwrap_or("Download").chars().filter(|c| !c.is_control()).take(120).collect();
+        let title_clean = strip_dlpsgame(title);
+        let named_clean = strip_dlpsgame(&named);
+        let title: String = Some(title_clean.trim()).filter(|t| !t.is_empty()).or(Some(named_clean.trim()).filter(|t| !t.is_empty())).unwrap_or("Download").chars().filter(|c| !c.is_control()).take(120).collect();
         self.jobs.push(json!({"id":id,"title":title,"gameId":game,"source":source,"kind":kind,"delivery":delivery,"filename":"","password":password,
             "status":"queued","run":0,"received":0,"total":0,"error":""}));
         let i = self.jobs.len() - 1;
@@ -1006,4 +1053,15 @@ fn site_of(url: &str) -> String {
     let mut labels = host.rsplit('.');
     labels.next();
     labels.next().unwrap_or("").to_owned()
+}
+
+#[test]
+fn test_strip_dlpsgame() {
+    assert_eq!(strip_dlpsgame("[DLPSGAME.COM]-CUSA12345.pkg"), "CUSA12345.pkg");
+    assert_eq!(strip_dlpsgame("[dlpsgame.com]-CUSA12345.pkg"), "CUSA12345.pkg");
+    assert_eq!(strip_dlpsgame("[DLPSGAME.COM] CUSA12345.pkg"), "CUSA12345.pkg");
+    assert_eq!(strip_dlpsgame("[DLPSGAME.COM]_CUSA12345.pkg"), "CUSA12345.pkg");
+    assert_eq!(strip_dlpsgame("CUSA12345_DLPSGAME.COM.pkg"), "CUSA12345.pkg");
+    assert_eq!(strip_dlpsgame("DLPSGAME.COM-CUSA12345.pkg"), "CUSA12345.pkg");
+    assert_eq!(strip_dlpsgame("[DLPSGAME.COM]-Sugar_Rush_Rescue.zip"), "Sugar_Rush_Rescue.zip");
 }
