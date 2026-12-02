@@ -1,0 +1,131 @@
+--- a/crates/nitro_leaps-gui/src/plugins/native.rs
++++ b/crates/nitro_leaps-gui/src/plugins/native.rs
+@@ -10,7 +10,7 @@
+ //!   service sends the browser back to that port; the plugin gets the
+ //!   parameters of that one request ([`callback_listener`],
+ //!   [`await_callback`]).
+-//! - **Archive extraction** through the host's `bsdtar` (libarchive: zip,
++//! - **Archive extraction** through 7-Zip for RAR and `bsdtar` (libarchive: zip,
+ //!   7z, rar, tar and their compressed forms) into a new folder
+ //!   ([`extract`]).
+ //! - **TorBox**: calls to the TorBox API with the user's key, which the
+@@ -147,6 +147,31 @@
+ /// The host's libarchive `tar` (None: not installed).
+ fn archive_tool() -> Option<&'static str> {
+     ["bsdtar", "tar"].into_iter().find(|t| Command::new(t).arg("--version").output().is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("bsdtar")))
++}
++
++/// Current 7-Zip, including standard installations not in a GUI app's PATH.
++fn seven_zip_tool() -> Option<PathBuf> {
++    let mut candidates: Vec<PathBuf> = ["7zz", "7z", "/opt/homebrew/bin/7zz", "/usr/local/bin/7zz"].into_iter().map(PathBuf::from).collect();
++    if let Some(dir) = std::env::var_os("ProgramFiles") { candidates.push(PathBuf::from(dir).join("7-Zip/7z.exe")); }
++    candidates.into_iter().find(|tool| {
++        Command::new(tool).arg("i").stdin(Stdio::null()).output().is_ok_and(|out| {
++            // Old p7zip builds lack recent RAR support and extraction security fixes.
++            out.status.success() && String::from_utf8_lossy(&out.stdout).lines().any(|line| {
++                line.starts_with("7-Zip") && line.split_whitespace().any(|part| {
++                    part.split_once('.').is_some_and(|(major, minor)| {
++                        major.parse::<u32>().ok().zip(minor.parse::<u32>().ok()).is_some_and(|version| version >= (25, 1))
++                    })
++                })
++            })
++        })
++    })
++}
++
++/// Preserve the cause, not just bsdtar's generic final summary.
++fn extraction_error(errors: &str, password: Option<&str>) -> String {
++    let mut error = errors.lines().filter(|line| !line.trim().is_empty()).collect::<Vec<_>>().join("\n");
++    if let Some(password) = password.filter(|p| !p.is_empty()) { error = error.replace(password, "[redacted]"); }
++    error.chars().take(8192).collect()
+ }
+ 
+ /// Files and bytes under `dir`; with `clean`, everything that is neither a
+@@ -176,7 +201,12 @@
+ /// gets the bytes written so far; setting `cancel` stops it. Returns the
+ /// number of files and their bytes.
+ pub fn extract(archive: &Path, dest: &Path, password: Option<&str>, cancel: &AtomicBool, progress: &mut dyn FnMut(u64)) -> Result<(u64, u64), String> {
+-    let tool = archive_tool().ok_or("archives need bsdtar (libarchive), which is not installed")?;
++    let rar = archive.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("rar"));
++    let seven_zip = if rar { seven_zip_tool() } else { None };
++    let tool = if let Some(tool) = &seven_zip { tool.clone() } else {
++        PathBuf::from(archive_tool().ok_or("archives need bsdtar (libarchive); RAR archives can also use 7-Zip 25.01 or newer")?)
++    };
++    if cancel.load(Ordering::Relaxed) { return Err("cancelled".into()); }
+     if dest.exists() {
+         return Err(format!("{} exists already", dest.display()));
+     }
+@@ -184,13 +214,20 @@
+     let tmp = dest.with_file_name(format!(".{name}.extracting"));
+     let _ = std::fs::remove_dir_all(&tmp);
+     std::fs::create_dir_all(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
+-    let mut cmd = Command::new(tool);
+-    cmd.args(["-x", "--no-same-owner", "--no-same-permissions", "-f"]).arg(archive).arg("-C").arg(&tmp);
+-    if let Some(p) = password {
+-        cmd.args(["--passphrase", p]);
++    let mut cmd = Command::new(&tool);
++    if seven_zip.is_some() {
++        // Keep default path/link protections; never enable -spf or -snld.
++        // All diagnostics go to the drained stderr pipe; stdin cannot prompt.
++        cmd.args(["x", "-y", "-bso2", "-bse2", "-bsp0"]);
++        cmd.arg(format!("-o{}", tmp.display()));
++        if let Some(p) = password.filter(|p| !p.is_empty()) { cmd.arg(format!("-p{p}")); }
++        cmd.arg("--").arg(archive);
++    } else {
++        cmd.args(["-x", "--no-same-owner", "--no-same-permissions", "-f"]).arg(archive).arg("-C").arg(&tmp);
++        if let Some(p) = password { cmd.args(["--passphrase", p]); }
+     }
+     let mut run = || -> Result<(), String> {
+-        let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().map_err(|e| format!("cannot run {tool}: {e}"))?;
++        let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().map_err(|e| format!("cannot run {}: {e}", tool.display()))?;
+         // Read the tool's messages beside waiting, so a long list never blocks it.
+         let errors = child.stderr.take().map(|mut e| {
+             std::thread::spawn(move || {
+@@ -219,8 +256,12 @@
+         };
+         if !status.success() {
+             let err = errors.and_then(|e| e.join().ok()).unwrap_or_default();
+-            let last = err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string();
+-            return Err(if last.is_empty() { format!("extraction failed ({status})") } else { last });
++            let detail = extraction_error(&err, password);
++            let mut error = if detail.is_empty() { format!("extraction failed ({status})") } else { detail };
++            if rar && seven_zip.is_none() {
++                error.push_str("\nFor RAR support install 7-Zip 25.01 or newer (macOS: brew install sevenzip), then retry.");
++            }
++            return Err(error);
+         }
+         Ok(())
+     };
+@@ -451,6 +492,32 @@
+     }
+ 
+     #[test]
++    fn extraction_errors_keep_the_cause() {
++        let error = extraction_error("tar: Declared dictionary size is not supported.\ntar: Error exit delayed from previous errors.\n", None);
++        assert!(error.contains("Declared dictionary size"));
++        assert!(!extraction_error("password secret was rejected", Some("secret")).contains("secret"));
++    }
++
++    #[test]
++    fn rar_backend_handles_plain_encrypted_failed_and_cancelled_extractions() {
++        let Some(tool) = seven_zip_tool() else { return };
++        let s = scratch("sevenzip");
++        std::fs::write(s.join("file.txt"), "contents").unwrap();
++        // A 7z fixture named .rar exercises backend selection; 7-Zip detects its contents.
++        let plain = s.join("plain.rar");
++        assert!(Command::new(&tool).args(["a", "-t7z"]).arg(&plain).arg("file.txt").current_dir(&s).output().unwrap().status.success());
++        assert_eq!(extract(&plain, &s.join("plain"), None, &AtomicBool::new(false), &mut |_| {}).unwrap(), (1, 8));
++        let encrypted = s.join("encrypted.rar");
++        assert!(Command::new(&tool).args(["a", "-t7z", "-ptest-secret", "-mhe=on"]).arg(&encrypted).arg("file.txt").current_dir(&s).output().unwrap().status.success());
++        let output = s.join("encrypted");
++        assert!(extract(&encrypted, &output, Some("wrong"), &AtomicBool::new(false), &mut |_| {}).unwrap_err().to_lowercase().contains("password"));
++        assert!(!output.exists() && !s.join(".encrypted.extracting").exists());
++        assert_eq!(extract(&encrypted, &output, Some("test-secret"), &AtomicBool::new(false), &mut |_| {}).unwrap(), (1, 8));
++        assert!(extract(&plain, &s.join("cancelled"), None, &AtomicBool::new(true), &mut |_| {}).unwrap_err().contains("cancelled"));
++        let _ = std::fs::remove_dir_all(s);
++    }
++
++    #[test]
+     fn the_torbox_key_is_kept_and_removed() {
+         let s = scratch("key");
+         assert!(torbox_key(&s).is_none());

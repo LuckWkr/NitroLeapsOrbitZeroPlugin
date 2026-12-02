@@ -669,8 +669,7 @@ impl App {
                     }
                 }
                 self.fail(i, Some(text(message, "error")).filter(|e| !e.is_empty()).unwrap_or("The launcher could not finish this.").to_owned());
-                // A wrong or missing password is the usual reason.
-                if kind == "x" { self.set(i, "askPassword", json!(true)); }
+                if kind == "x" { self.set(i, "askPassword", json!(password_error)); }
             }
             "cancelled" => self.set(i, "status", json!("cancelled")),
             _ => return false,
@@ -930,7 +929,7 @@ impl App {
                 if !matches!(status.as_str(), "paused" | "cancelled" | "error") { return Err("This download is running".into()); }
                 if action == "retry" && text(&self.jobs[i], "path").to_lowercase().ends_with(".rar") {
                     self.set(i, "rarPasswordsTried", json!([]));
-                    let password = self.rar_passwords.first().cloned().unwrap_or_default();
+                    let password = if self.jobs[i]["askPassword"] == true { self.rar_passwords.first().cloned().unwrap_or_default() } else { String::new() };
                     self.set(i, "password", json!(password));
                     self.set(i, "askPassword", json!(false));
                 }
