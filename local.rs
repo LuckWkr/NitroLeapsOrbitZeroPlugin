@@ -796,8 +796,12 @@ impl App {
         let title_clean = strip_dlpsgame(title);
         let named_clean = strip_dlpsgame(&named);
         let title: String = Some(title_clean.trim()).filter(|t| !t.is_empty()).or(Some(named_clean.trim()).filter(|t| !t.is_empty())).unwrap_or("Download").chars().filter(|c| !c.is_control()).take(120).collect();
+        let initial_total = self.groups.iter()
+            .find(|(g, _)| g == game && !g.is_empty())
+            .and_then(|(_, releases)| releases.iter().find_map(|r| r["sizeBytes"].as_f64()).filter(|s| *s > 0.0))
+            .unwrap_or(0.0);
         self.jobs.push(json!({"id":id,"title":title,"gameId":game,"source":source,"kind":kind,"delivery":delivery,"filename":"","password":password,
-            "status":"queued","run":0,"received":0,"total":0,"error":""}));
+            "status":"queued","run":0,"received":0,"total":initial_total,"error":""}));
         let i = self.jobs.len() - 1;
         let filename = self.own_name(i, filename);
         self.set(i, "filename", json!(filename));
