@@ -5,7 +5,6 @@ use crate::local::{is_archive, is_package};
 use crate::{filter_text, list, local_job_path, release_format, size, text, PAGE_SIZE};
 use serde_json::{json, Value};
 
-const COVER: f32 = 150.0;
 /// Game cards in one row of a page.
 const COLUMNS: usize = 6;
 
@@ -14,20 +13,22 @@ fn one_line(text: &str, most: usize) -> String {
     if text.chars().count() <= most { text.to_owned() } else { format!("{}…", text.chars().take(most - 1).collect::<String>().trim_end()) }
 }
 
-/// One game of a page: its cover, its title and a line of facts, all cards the same size.
-fn game_card(game: &str, title: &str, facts: &str, picture: Option<&str>, extra: Vec<Value>) -> Value {
+/// One game of a page: its cover, its title and a line of facts, sized to `cover_size`.
+fn game_card(game: &str, title: &str, facts: &str, picture: Option<&str>, cover_size: f32, extra: Vec<Value>) -> Value {
     let open = format!("details:{game}");
+    let title_chars = (cover_size / 7.5).max(12.0) as usize;
+    let facts_chars = (cover_size / 5.5).max(18.0) as usize;
     let mut lines = vec![
         match picture {
-            Some(src) => json!({"type":"image","src":src,"width":COVER,"height":COVER,"id":open}),
-            None => json!({"type":"image","src":"","width":COVER,"height":COVER,"id":open}),
+            Some(src) => json!({"type":"image","src":src,"width":cover_size,"height":cover_size,"id":open}),
+            None => json!({"type":"image","src":"","width":cover_size,"height":cover_size,"id":open}),
         },
-        json!({"type":"link","id":open,"text":one_line(title, 20)}),
-        styled(one_line(facts, 27), "small"),
+        json!({"type":"link","id":open,"text":one_line(title, title_chars)}),
+        styled(one_line(facts, facts_chars), "small"),
     ];
     lines.extend(extra);
     // The card's children go one under the other whatever the layout around it.
-    json!({"type":"card","width":COVER + 4.0,"children":[{"type":"column","children":lines}]})
+    json!({"type":"card","width":cover_size + 4.0,"children":[{"type":"column","children":lines}]})
 }
 
 /// The Browse list: `cards` in rows of [`COLUMNS`], drawn as they scroll into
@@ -37,10 +38,9 @@ fn game_list(id: String, cards: Vec<Value>, row_height: f32, more: bool) -> Valu
     json!({"type":"list","id":id,"row_height":row_height,"rows":rows,"more":more})
 }
 
-/// The same list with as many cards on a line as the window's width takes
-/// (the launcher lays them out; it needs a launcher whose lists know `item_width`).
-fn fitted_game_list(id: String, cards: Vec<Value>, row_height: f32, more: bool) -> Value {
-    json!({"type":"list","id":id,"row_height":row_height,"item_width":COVER + 30.0,"rows":cards,"more":more})
+/// The same list with as many cards on a line as the window's width takes, sized dynamically by `cover_size`.
+fn fitted_game_list(id: String, cards: Vec<Value>, row_height: f32, cover_size: f32, more: bool) -> Value {
+    json!({"type":"list","id":id,"row_height":row_height,"item_width":cover_size + 30.0,"rows":cards,"more":more})
 }
 
 fn label(text: impl Into<String>) -> Value { json!({"type":"text","text":text.into()}) }
@@ -182,12 +182,22 @@ impl App {
             choice("playStyle", pairs(&[("main", "Main story"), ("extras", "Main + extras"), ("completionist", "Completionist")])),
             choice("region", any("All regions", self.choices.regions.iter().cloned())),
         ]));
+        let size_options = pairs(&[
+            ("120", "Card size: Small (120px)"),
+            ("150", "Card size: Medium (150px)"),
+            ("180", "Card size: Large (180px)"),
+            ("220", "Card size: X-Large (220px)"),
+            ("260", "Card size: Max (260px)"),
+        ]);
+        let current_size = format!("{:.0}", self.card_size);
+
         widgets.push(row(vec![
             select("filter:platform", "", text(f, "platform"), std::iter::once((String::new(), "All platforms".to_owned())).chain(self.choices.platforms.iter().map(|p| (p.clone(), p.to_uppercase()))).collect()),
             choice("size", pairs(&[("", "Any size"), ("small", "Under 10 GB"), ("medium", "10–50 GB"), ("large", "50–100 GB"), ("huge", "100+ GB")])),
             choice("sort", pairs(&[("release", "Newest first"), ("added", "Recently added"), ("title", "Title A–Z"), ("title-desc", "Title Z–A"), ("size", "Smallest download"),
                 ("size-desc", "Largest download"), ("score-desc", "Highest score"), ("score", "Lowest score"), ("time", "Shortest playtime"), ("time-desc", "Longest playtime")])),
             select("filter:hideInstalled", "", hide, pairs(&[("", "Include installed"), ("hide", "Hide installed")])),
+            select("filter:card_size", "", &current_size, size_options.clone()),
             button("reset", "Reset filters"),
         ]));
         let mut presets = vec![input(self.used("preset_name"), "Saved filters", "", 180.0), button("save-filter", "Save")];
@@ -198,6 +208,7 @@ impl App {
         widgets.push(row(presets));
         let shown = self.shown.min(self.matches.len());
         widgets.push(styled(format!("{} games · {shown} shown, more as you scroll", self.matches.len()), "weak"));
+        let card_row_height = self.card_size + 140.0;
         let cards: Vec<Value> = self.matches.iter().take(shown).map(|m| {
             let (game, releases) = &self.groups[m.group];
             let release = &releases[m.options[0]];
@@ -211,7 +222,7 @@ impl App {
             if let Some(minutes) = m.minutes { rating.push(format!("About {:.1} h", minutes / 60.0)); }
             let rating = styled(if rating.is_empty() { "—".to_owned() } else { rating.join(" · ") }, "small");
             let star = json!({"type":"button","id":format!("favorite:{game}"),"text":if favourite { "★" } else { "☆" },"hint":if favourite { "Remove favourite" } else { "Favourite" }});
-            game_card(game, or(text(release, "title"), game), &facts.join(" · "), cover(&releases[0]), vec![rating, star])
+            game_card(game, or(text(release, "title"), game), &facts.join(" · "), cover(&releases[0]), self.card_size, vec![rating, star])
         }).collect();
         if cards.is_empty() {
             widgets.push(label(if !self.groups.is_empty() { "No game passes these filters." }
@@ -219,7 +230,7 @@ impl App {
                 else { "No catalogue loaded yet." }));
         }
         let more = shown < self.matches.len();
-        widgets.push(if self.mode == Mode::Local { fitted_game_list(self.list_id(), cards, 290.0, more) } else { game_list(self.list_id(), cards, 290.0, more) });
+        widgets.push(if self.mode == Mode::Local { fitted_game_list(self.list_id(), cards, card_row_height, self.card_size, more) } else { game_list(self.list_id(), cards, card_row_height, more) });
     }
 
     fn game_page(&self, widgets: &mut Vec<Value>, game: &str, releases: &[Value]) {
@@ -689,25 +700,36 @@ impl App {
         }
         let f = &self.filters;
         let choice = |key: &str, options: Vec<(String, String)>| select(&format!("filter:{key}"), "", &filter_text(f, key), options);
+        let size_options = pairs(&[
+            ("120", "Card size: Small (120px)"),
+            ("150", "Card size: Medium (150px)"),
+            ("180", "Card size: Large (180px)"),
+            ("220", "Card size: X-Large (220px)"),
+            ("260", "Card size: Max (260px)"),
+        ]);
+        let current_size = format!("{:.0}", self.card_size);
+
         widgets.push(row(vec![
             input("query", "", text(f, "query"), 320.0),
             button("apply", "Search"),
             choice("platform", pairs(&[("", "All platforms"), ("ps5", "PS5"), ("ps4", "PS4")])),
             choice("source", any("All sources", self.choices.sources.iter().cloned())),
             choice("format", any("All formats", self.choices.formats.iter().cloned())),
+            select("filter:card_size", "", &current_size, size_options.clone()),
             button("reset", "Reset filters"),
         ]));
         widgets.push(styled(format!("{} games by title · {} shown, more as you scroll", self.zero_total, self.matches.len()), "weak"));
+        let card_row_height = self.card_size + 86.0;
         let cards: Vec<Value> = self.matches.iter().map(|m| {
             let (game, rows) = &self.groups[m.group];
             let first = &rows[0];
             let mut facts = vec![or(text(first, "platform"), "ps5").to_uppercase()];
             if m.size.is_finite() { facts.push(size(m.size)); }
             if rows.len() > 1 { facts.push(format!("{} options", rows.len())); }
-            game_card(game, or(text(first, "title"), game), &facts.join(" · "), cover(first), vec![])
+            game_card(game, or(text(first, "title"), game), &facts.join(" · "), cover(first), self.card_size, vec![])
         }).collect();
         if cards.is_empty() { widgets.push(label(if self.zero_loaded.is_none() { "Loading the catalogue…" } else { "No game passes these filters." })); }
-        widgets.push(game_list(self.list_id(), cards, 236.0, self.zero_seen < self.zero_total));
+        widgets.push(game_list(self.list_id(), cards, card_row_height, self.zero_seen < self.zero_total));
     }
 
     /// Downloads with Orbit Zero: to this computer, or on their way to the PS5.

@@ -175,6 +175,7 @@ pub struct App {
     pub(crate) torbox_error: String,
     /// Standalone mode: the library folder downloads go to ("": the launcher's download folder).
     pub(crate) download_folder: String,
+    pub(crate) card_size: f32,
     pub(crate) rar_passwords: Vec<String>,
     /// A folder the user named that the launcher was asked to add to the library.
     pub(crate) folder_wanted: String,
@@ -209,7 +210,7 @@ impl App {
             detail: None, detail_release: None, detail_release_idx: None, detail_delivery: None, confirm: None, max_active: crate::local::DEFAULT_ACTIVE, loading: None, page_wait: None, generation: 0, refreshing: 0, force: false, again: None, acting: 0, timer: 0,
             timer_armed: false, timer_ms: 0, finished: BTreeSet::new(), secret_round: 0, used_round: 0, settings_asked: false, requests: vec![],
             rar_passwords: DEFAULT_RAR_PASSWORDS.iter().map(|p| (*p).to_owned()).collect(),
-            catalogues: vec![], counter: 0, always_torbox: false, torbox_error: String::new(), download_folder: String::new(), folder_wanted: String::new(), kept_favorites: vec![], kept_saved: vec![],
+            catalogues: vec![], counter: 0, always_torbox: false, torbox_error: String::new(), download_folder: String::new(), card_size: 150.0, folder_wanted: String::new(), kept_favorites: vec![], kept_saved: vec![],
         }
     }
 
@@ -747,6 +748,11 @@ impl App {
     /// Take the filters from the fields as they are now.
     fn read_filters(&mut self, fields: &Value) {
         self.filters["query"] = json!(text(fields, "query"));
+        if let Some(val) = fields.get("filter:card_size").and_then(Value::as_str) {
+            if let Ok(sz) = val.parse::<f32>() {
+                self.card_size = sz.clamp(100.0, 320.0);
+            }
+        }
         for key in default_filters().as_object().into_iter().flatten().map(|(k, _)| k.as_str()).filter(|k| *k != "query") {
             let Some(value) = fields.get(format!("filter:{key}")).and_then(Value::as_str) else { continue };
             self.filters[key] = match key {

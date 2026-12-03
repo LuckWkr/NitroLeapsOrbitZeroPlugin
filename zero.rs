@@ -271,6 +271,9 @@ impl App {
             for key in ["platform", "source", "format"] {
                 if let Some(value) = fields.get(format!("filter:{key}")).and_then(Value::as_str) { self.filters[key] = json!(value); }
             }
+            if let Some(val) = fields.get("filter:card_size").and_then(Value::as_str) {
+                if let Ok(sz) = val.parse::<f32>() { self.card_size = sz.clamp(100.0, 320.0); }
+            }
             self.filters["query"] = json!(text(fields, "query"));
             if id == "reset" { self.filters = crate::app::default_filters(); }
             self.zero_more = false;
