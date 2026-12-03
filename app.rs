@@ -771,7 +771,7 @@ impl App {
         let empty = json!({});
         let fields = message.get("fields").unwrap_or(&empty);
         // Typing in a field and choices read when a button is pressed change nothing.
-        let known = ["rar-password-remove:", "games:", "tab:", "filter:", "details:", "favorite:", "preset:", "delete-preset:", "job:", "account:", "catalogue-remove:", "release:", "delivery:", "slots:"].iter().any(|p| id.starts_with(p))
+        let known = ["rar-password-remove:", "games:", "tab:", "filter:", "details:", "favorite:", "preset:", "delete-preset:", "job:", "account:", "catalogue-remove:", "release:", "delivery:", "slots:", "copy:"].iter().any(|p| id.starts_with(p))
             || matches!(id, "rar-password-add" | "refresh" | "console-connect" | "zero-connect" | "zero-disconnect" | "local-connect" | "catalogue-add" | "torbox-pref" | "download_folder" | "folder-use" | "pair" | "map" | "unmap" | "apply" | "reset" | "back" | "save-filter" | "download" | "add-folder"
                 | "provider" | "add-link" | "cancel-browser" | "download_group" | "jobs-next" | "jobs-previous" | "confirm" | "dismiss" | "sources-save")
             || (id == "query" && message["submit"] == true);
@@ -854,6 +854,9 @@ impl App {
             if id == self.list_id() { self.shown = (self.shown + PAGE_SIZE).min(self.matches.len().max(PAGE_SIZE)); }
         } else if id == "apply" || id == "query" || id.starts_with("filter:") {
             self.read_filters(fields);
+        } else if let Some(title) = id.strip_prefix("copy:") {
+            self.notice = format!("Copied \"{title}\"");
+            self.requests_push(json!({"type":"status","text":format!("Copied \"{title}\"")}));
         } else if let Some(game) = id.strip_prefix("details:") {
             if self.groups.iter().any(|(g, _)| g == game) {
                 self.detail = Some(game.to_owned());

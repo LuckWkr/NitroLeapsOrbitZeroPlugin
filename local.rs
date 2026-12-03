@@ -846,6 +846,10 @@ impl App {
         } else if let Some(preset) = id.strip_prefix("delete-preset:") {
             self.saved.retain(|p| text(p, "id") != preset);
             self.save();
+        } else if let Some(title) = id.strip_prefix("copy:") {
+            self.notice = format!("Copied \"{title}\"");
+            self.requests_push(json!({"type":"status","text":format!("Copied \"{title}\"")}));
+            return Ok(true);
         } else if let Some(rel) = id.strip_prefix("release:") {
             if let Ok(idx) = rel.parse::<usize>() {
                 self.detail_release_idx = Some(idx);

@@ -293,6 +293,9 @@ impl App {
                 self.detail_delivery = None;
                 self.zero_read("game", &format!("/games/{}", quote(game)));
             }
+        } else if let Some(title) = id.strip_prefix("copy:") {
+            self.notice = format!("Copied \"{title}\"");
+            self.zero_post("status", "/status", json!({"text":format!("Copied \"{title}\"")}));
         } else if let Some(rel) = id.strip_prefix("release:") {
             if let Ok(idx) = rel.parse::<usize>() {
                 self.detail_release_idx = Some(idx);

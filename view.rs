@@ -243,7 +243,17 @@ impl App {
         let release = &releases[chosen_idx];
 
         // Top game info section
-        let mut about = vec![heading(or(text(first, "title"), game))];
+        let game_title = or(text(first, "title"), game);
+        let title_row = row(vec![
+            heading(game_title),
+            json!({
+                "type": "button",
+                "id": format!("copy:{game_title}"),
+                "text": "📋",
+                "hint": "Copy game title"
+            }),
+        ]);
+        let mut about = vec![title_row];
         for key in ["tagline", "description"] {
             if !text(first, key).is_empty() { about.push(label(text(first, key))); }
         }
