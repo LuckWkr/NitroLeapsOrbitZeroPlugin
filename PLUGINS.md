@@ -50,6 +50,7 @@ A reply is `{"view": {...}, "requests": [...]}`; both are optional, and a missin
 | Request | Does |
 |---|---|
 | `{"type":"status","text"}` | a status bar line |
+| `{"type":"copy","text"}` | copies text to the operating system clipboard |
 | `{"type":"rescan"}` | scans the library again |
 | `{"type":"launch","key"}` / `{"type":"show_game","key"}` | starts / shows a library game |
 | `{"type":"open","target"}` | opens an https page (network) or a folder the plugin may read |
