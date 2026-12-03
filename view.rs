@@ -166,12 +166,20 @@ impl App {
         if self.mode == Mode::Zero { return self.zero_browse_page(widgets); }
         let f = &self.filters;
         let choice = |key: &str, options: Vec<(String, String)>| select(&format!("filter:{key}"), "", &filter_text(f, key), options);
-        widgets.push(row(vec![
+        let mut top_row = vec![
             choice("collection", pairs(&[("all", "All games"), ("favorites", "Favourites")])),
-            input("query", "", text(f, "query"), 320.0),
+            input("query", "Search", text(f, "query"), 280.0),
             button("apply", "Search"),
             choice("source", { let mut s = any("All sources", self.choices.sources.iter().cloned()); s.push(("torbox".into(), "TorBox available".into())); s }),
-        ]));
+            input(self.used("preset_name"), "Saved filters", "", 160.0),
+            button("save-filter", "Save"),
+        ];
+        for preset in self.saved.iter().filter(|p| text(p, "page") == "games") {
+            top_row.push(button(format!("preset:{}", text(preset, "id")), text(preset, "name")));
+            top_row.push(json!({"type":"button","id":format!("delete-preset:{}", text(preset, "id")),"text":"✕","hint":format!("Delete {}", text(preset, "name"))}));
+        }
+        widgets.push(row(top_row));
+
         let hide = if f["hideInstalled"] == true { "hide" } else { "" };
         widgets.push(row(vec![
             choice("format", any("All formats", self.choices.formats.iter().cloned())),
@@ -183,11 +191,11 @@ impl App {
             choice("region", any("All regions", self.choices.regions.iter().cloned())),
         ]));
         let size_options = pairs(&[
-            ("120", "Small (120px)"),
-            ("150", "Medium (150px)"),
-            ("180", "Large (180px)"),
-            ("220", "X-Large (220px)"),
-            ("260", "Max (260px)"),
+            ("120", "Card size: Small (120px)"),
+            ("150", "Card size: Medium (150px)"),
+            ("180", "Card size: Large (180px)"),
+            ("220", "Card size: X-Large (220px)"),
+            ("260", "Card size: Max (260px)"),
         ]);
         let current_size = format!("{:.0}", self.card_size);
 
@@ -197,19 +205,11 @@ impl App {
             choice("sort", pairs(&[("release", "Newest first"), ("added", "Recently added"), ("title", "Title A–Z"), ("title-desc", "Title Z–A"), ("size", "Smallest download"),
                 ("size-desc", "Largest download"), ("score-desc", "Highest score"), ("score", "Lowest score"), ("time", "Shortest playtime"), ("time-desc", "Longest playtime")])),
             select("filter:hideInstalled", "", hide, pairs(&[("", "Include installed"), ("hide", "Hide installed")])),
+            select("filter:card_size", "", &current_size, size_options.clone()),
             button("reset", "Reset filters"),
         ]));
-        let mut presets = vec![input(self.used("preset_name"), "Saved filters", "", 180.0), button("save-filter", "Save")];
-        for preset in self.saved.iter().filter(|p| text(p, "page") == "games") {
-            presets.push(button(format!("preset:{}", text(preset, "id")), text(preset, "name")));
-            presets.push(json!({"type":"button","id":format!("delete-preset:{}", text(preset, "id")),"text":"✕","hint":format!("Delete {}", text(preset, "name"))}));
-        }
-        widgets.push(row(presets));
         let shown = self.shown.min(self.matches.len());
-        widgets.push(row(vec![
-            styled(format!("{} games · {shown} shown, more as you scroll", self.matches.len()), "weak"),
-            select("filter:card_size", "Card size", &current_size, size_options.clone()),
-        ]));
+        widgets.push(styled(format!("{} games · {shown} shown, more as you scroll", self.matches.len()), "weak"));
         let card_row_height = self.card_size + 140.0;
         let cards: Vec<Value> = self.matches.iter().take(shown).map(|m| {
             let (game, releases) = &self.groups[m.group];
@@ -713,26 +713,24 @@ impl App {
         let f = &self.filters;
         let choice = |key: &str, options: Vec<(String, String)>| select(&format!("filter:{key}"), "", &filter_text(f, key), options);
         let size_options = pairs(&[
-            ("120", "Small (120px)"),
-            ("150", "Medium (150px)"),
-            ("180", "Large (180px)"),
-            ("220", "X-Large (220px)"),
-            ("260", "Max (260px)"),
+            ("120", "Card size: Small (120px)"),
+            ("150", "Card size: Medium (150px)"),
+            ("180", "Card size: Large (180px)"),
+            ("220", "Card size: X-Large (220px)"),
+            ("260", "Card size: Max (260px)"),
         ]);
         let current_size = format!("{:.0}", self.card_size);
 
         widgets.push(row(vec![
-            input("query", "", text(f, "query"), 320.0),
+            input("query", "Search", text(f, "query"), 280.0),
             button("apply", "Search"),
             choice("platform", pairs(&[("", "All platforms"), ("ps5", "PS5"), ("ps4", "PS4")])),
             choice("source", any("All sources", self.choices.sources.iter().cloned())),
             choice("format", any("All formats", self.choices.formats.iter().cloned())),
+            select("filter:card_size", "", &current_size, size_options.clone()),
             button("reset", "Reset filters"),
         ]));
-        widgets.push(row(vec![
-            styled(format!("{} games by title · {} shown, more as you scroll", self.zero_total, self.matches.len()), "weak"),
-            select("filter:card_size", "Card size", &current_size, size_options.clone()),
-        ]));
+        widgets.push(styled(format!("{} games by title · {} shown, more as you scroll", self.zero_total, self.matches.len()), "weak"));
         let card_row_height = self.card_size + 86.0;
         let cards: Vec<Value> = self.matches.iter().map(|m| {
             let (game, rows) = &self.groups[m.group];
