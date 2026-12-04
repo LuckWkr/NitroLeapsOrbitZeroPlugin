@@ -40,7 +40,7 @@ A reply is `{"view": {...}, "requests": [...]}`; both are optional, and a missin
 - `{"type":"download", "task":"…", "state":"progress|done|failed|cancelled", "received":…, "total":…, "path":"…", "error":"…"}`.
 - `{"type":"download_page", "task":"…", "ok":true, "url":"https://…", "file":"…"}` when a download page started a file download (`file`: the name the host gives it, or empty), or `{"ok":false, "error":"…"}` (`"cancelled"`: the user closed the window before any download started).
 - `{"type":"sign_in", "task":"…", "ok":true, "redirect":"http://127.0.0.1:…/callback", "query":{…}}` when the browser came back from a sign-in (`query`: the parameters it brought), or `{"ok":false, "error":"…"}` (`"cancelled"`, or nobody signed in in time).
-- `{"type":"extract", "task":"…", "state":"progress|done|failed|cancelled", "written":…, "files":…, "path":"…", "error":"…"}`.
+- `{"type":"extract", "task":"…", "state":"progress|done|failed|cancelled", "written":…, "total":…, "files":…, "path":"…", "error":"…"}`.
 - `{"type":"torbox", "task":"…", "ok":true, "status":200, "body":"…"}` (TorBox's answer as it is, whatever the status) or `{"ok":false, "error":"…"}` when no answer came or no key is set.
 - `{"type":"state", "name":"…", "text":"…"|null}`.
 - `{"type":"timer", "task":"…"}` when a timer ends.
@@ -76,7 +76,11 @@ For a service the user signs in to on its own web page (OAuth and the like). The
 
 ### Archives
 
-`extract` unpacks zip, 7z, rar, tar and their compressed forms with the system's `bsdtar` (libarchive; part of macOS and Windows, a package on Linux; without it the request fails saying so). The files come out into a hidden folder that becomes `folder` when all are out, so the library never sees half an archive; `folder` must not exist yet. Entries that would land outside the folder are refused and links in the archive are dropped. `password` opens an encrypted zip. `progress` messages carry the bytes written so far, `done` the folder's `path`, its `files` and bytes; the library rescans when it ends. An archive split into several volumes is not read.
+`extract` prefers 7-Zip 25.01 or newer for RAR files (macOS: `brew install sevenzip`) and otherwise unpacks zip, 7z, rar, tar and their compressed forms with the system's `bsdtar` (libarchive; part of macOS and Windows, a package on Linux; without it the request fails saying so). The files come out into a hidden folder that becomes `folder` when all are out, so the library never sees half an archive; `folder` must not exist yet. Entries that would land outside the folder are refused and links in the archive are dropped. `password` opens an encrypted zip. `progress` messages carry the bytes written so far, `done` the folder's `path`, its `files` and bytes; the library rescans when it ends. An archive split into several volumes is not read.
+
+Extraction progress adds an optional `total`: the sum of uncompressed entry sizes, read from archive metadata using 7-Zip 25.01 or newer. It is never the compressed archive size. Metadata lookup is cancellable and limited to 20 seconds and 8 MiB of listing output. If 7-Zip is unavailable or metadata cannot be read (including locked headers), `total` is `null`; older launchers omit it. Extraction still proceeds normally. `written` is the current unpacked byte count. For a positive total, remaining bytes are `max(total - written, 0)`. Keep the percentage below 100 until `state: "done"`; if the total is unknown, zero, or less than `written`, display bytes unpacked without a percentage. A successful `done` event reports final `written` and `total` equal to the output size. This is an additive API 1 change: existing plugins can ignore `total`.
+
+Example: `{"type":"extract","task":"x|l1|2","state":"progress","written":150000000000,"total":200000000000}` means 150 GB unpacked, 50 GB remaining (75%). The request fields do not change; passwords stay in the request and are never echoed in progress events.
 
 ### TorBox
 

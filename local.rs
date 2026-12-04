@@ -543,6 +543,7 @@ impl App {
         self.next_run(i);
         self.set(i, "status", json!("extracting"));
         self.set(i, "extracted", json!(0));
+        self.set(i, "extractTotal", Value::Null);
         // The folder must be new: the download's id makes its name one of its own.
         let job = &self.jobs[i];
         let mut name = file_name(Some(text(job, "title")).filter(|t| !t.is_empty()).unwrap_or_else(|| stem(text(job, "filename"))), "Download");
@@ -663,12 +664,14 @@ impl App {
                     "x" => {
                         let written = message["written"].as_f64().unwrap_or(0.0);
                         self.set(i, "extracted", json!(written));
-                        let extract_total = self.jobs[i]["extractTotal"].as_f64().filter(|t| *t > 0.0)
-                            .unwrap_or_else(|| self.jobs[i]["total"].as_f64().unwrap_or(0.0));
+                        if let Some(total) = message["total"].as_f64().filter(|t| t.is_finite() && *t > 0.0) {
+                            self.set(i, "extractTotal", json!(total));
+                        }
+                        let extract_total = self.jobs[i]["extractTotal"].as_f64().unwrap_or(0.0);
                         let title = text(&self.jobs[i], "title");
-                        let status_text = if extract_total > 0.0 && written > 0.0 {
-                            let pct = ((written / extract_total) * 100.0).min(100.0);
-                            format!("Unpacking \"{title}\": {} / {} · {:.0}%", size(written), size(extract_total), pct)
+                        let status_text = if extract_total > 0.0 && written <= extract_total {
+                            let pct = ((written / extract_total) * 100.0).min(99.0);
+                            format!("Unpacking \"{title}\": {} / {} · {:.0}% · {} remaining", size(written), size(extract_total), pct, size((extract_total - written).max(0.0)))
                         } else if written > 0.0 {
                             format!("Unpacking \"{title}\": {} unpacked", size(written))
                         } else {

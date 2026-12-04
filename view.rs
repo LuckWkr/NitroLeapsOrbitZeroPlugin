@@ -492,26 +492,15 @@ impl App {
             ];
             if status == "extracting" || number(job, "extracted") > 0.0 || number(job, "extractTotal") > 0.0 {
                 let extracted = number(job, "extracted");
-                let extract_total = if number(job, "extractTotal") > 0.0 {
-                    number(job, "extractTotal")
+                // Compressed download bytes are not the unpacked size.
+                let extract_total = number(job, "extractTotal");
+                if extract_total > 0.0 && extracted <= extract_total {
+                    let x_done = (extracted / extract_total).min(if status == "complete" { 1.0 } else { 0.99 });
+                    let x_amount = format!("Unpacking · Unpacked so far: {} / {} · {:.0}% · {} remaining", size(extracted), size(extract_total), x_done * 100.0, size((extract_total - extracted).max(0.0)));
+                    about.push(json!({"type":"progress","value":x_done,"text":x_amount}));
                 } else {
-                    total
-                };
-                let x_done = if extract_total > 0.0 && extracted > 0.0 {
-                    (extracted / extract_total).min(1.0)
-                } else if extracted > 0.0 {
-                    0.5
-                } else {
-                    0.0
-                };
-                let x_amount = if extract_total > 0.0 && extracted > 0.0 {
-                    format!("Unpacking · Unpacked so far: {} / {} · {:.0}%", size(extracted), size(extract_total), x_done * 100.0)
-                } else if extracted > 0.0 {
-                    format!("Unpacking · Unpacked so far: {}", size(extracted))
-                } else {
-                    "Unpacking…".to_string()
-                };
-                about.push(json!({"type":"progress","value":x_done,"text":x_amount}));
+                    about.push(styled(format!("Unpacking · Unpacked so far: {}", size(extracted)), "small"));
+                }
             }
             for key in ["error", "verification"] {
                 if !text(job, key).is_empty() { about.push(styled(text(job, key), if key == "error" { "error" } else { "small" })); }
@@ -916,26 +905,15 @@ impl App {
             ];
             if status == "extracting" {
                 let extracted = number(job, "extracted");
-                let extract_total = if number(job, "extractTotal") > 0.0 {
-                    number(job, "extractTotal")
+                // Compressed download bytes are not the unpacked size.
+                let extract_total = number(job, "extractTotal");
+                if extract_total > 0.0 && extracted <= extract_total {
+                    let x_done = (extracted / extract_total).min(if status == "complete" { 1.0 } else { 0.99 });
+                    let x_amount = format!("Unpacking · Unpacked so far: {} / {} · {:.0}% · {} remaining", size(extracted), size(extract_total), x_done * 100.0, size((extract_total - extracted).max(0.0)));
+                    about.push(json!({"type":"progress","value":x_done,"text":x_amount}));
                 } else {
-                    total
-                };
-                let x_done = if extract_total > 0.0 && extracted > 0.0 {
-                    (extracted / extract_total).min(1.0)
-                } else if extracted > 0.0 {
-                    0.5
-                } else {
-                    0.0
-                };
-                let x_amount = if extract_total > 0.0 && extracted > 0.0 {
-                    format!("Unpacking · Unpacked so far: {} / {} · {:.0}%", size(extracted), size(extract_total), x_done * 100.0)
-                } else if extracted > 0.0 {
-                    format!("Unpacking · Unpacked so far: {}", size(extracted))
-                } else {
-                    "Unpacking…".to_string()
-                };
-                about.push(json!({"type":"progress","value":x_done,"text":x_amount}));
+                    about.push(styled(format!("Unpacking · Unpacked so far: {}", size(extracted)), "small"));
+                }
             }
             if !text(job, "error").is_empty() { about.push(styled(text(job, "error"), "error")); }
             let mut controls = Vec::new();

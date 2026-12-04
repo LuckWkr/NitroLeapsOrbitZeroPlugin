@@ -2210,6 +2210,28 @@ mod tests {
     }
 
     #[test]
+    fn extraction_progress_never_uses_the_compressed_download_size() {
+        let mut l = Launcher::new();
+        l.start();
+        l.click("add-link", json!({l.app.used("download_link"): "https://files.example/game.7z", "delivery":"direct"}));
+        l.tell("download", json!({"state":"done","received":130.4e9,"total":130.4e9,"path":"/games/game.7z"}));
+        let progress = l.tell("extract", json!({"state":"progress","written":142.96e9})).unwrap();
+        assert!(says(&progress, "Unpacked so far: 142.96 GB"));
+        assert!(!widgets(&progress).iter().any(|w| text(w, "type") == "progress" && text(w, "text").contains("Unpacking")));
+        let status = l.other.iter().rev().find(|r| r["type"] == "status").unwrap();
+        assert!(text(status, "text").contains("142.96 GB unpacked") && !text(status, "text").contains('%'));
+        let known = l.tell("extract", json!({"state":"progress","written":150e9,"total":200e9})).unwrap();
+        assert!(says(&known, "150.00 GB / 200.00 GB · 75% · 50.00 GB remaining"));
+        let finishing = l.tell("extract", json!({"state":"progress","written":200e9})).unwrap();
+        assert!(says(&finishing, "200.00 GB / 200.00 GB · 99%"));
+        assert_eq!(text(l.job(0), "status"), "extracting");
+        let exceeded = l.tell("extract", json!({"state":"progress","written":210e9})).unwrap();
+        assert!(!widgets(&exceeded).iter().any(|w| text(w, "type") == "progress" && text(w, "text").contains("Unpacking")));
+        l.tell("extract", json!({"state":"done","written":210e9,"files":1,"path":"/games/game"}));
+        assert_eq!(text(l.job(0), "status"), "complete");
+    }
+
+    #[test]
     fn links_wait_for_a_slot_and_archives_are_unpacked() {
         let mut l = Launcher::new();
         l.start();
