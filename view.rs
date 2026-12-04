@@ -490,8 +490,28 @@ impl App {
                 styled(format!("{status} · {} · {} · {}/s", text(job, "filename"), or(text(job, "delivery"), "direct"), size(number(job, "speed"))), "weak"),
                 json!({"type":"progress","value":done,"text":amount}),
             ];
-            if number(job, "extractTotal") > 0.0 {
-                about.push(json!({"type":"progress","value":(number(job, "extracted") / number(job, "extractTotal")).min(1.0),"text":format!("Extraction: {}", size(number(job, "extracted")))}));
+            if status == "extracting" || number(job, "extracted") > 0.0 || number(job, "extractTotal") > 0.0 {
+                let extracted = number(job, "extracted");
+                let extract_total = if number(job, "extractTotal") > 0.0 {
+                    number(job, "extractTotal")
+                } else {
+                    total
+                };
+                let x_done = if extract_total > 0.0 && extracted > 0.0 {
+                    (extracted / extract_total).min(1.0)
+                } else if extracted > 0.0 {
+                    0.5
+                } else {
+                    0.0
+                };
+                let x_amount = if extract_total > 0.0 && extracted > 0.0 {
+                    format!("Unpacking · Unpacked so far: {} / {} · {:.0}%", size(extracted), size(extract_total), x_done * 100.0)
+                } else if extracted > 0.0 {
+                    format!("Unpacking · Unpacked so far: {}", size(extracted))
+                } else {
+                    "Unpacking…".to_string()
+                };
+                about.push(json!({"type":"progress","value":x_done,"text":x_amount}));
             }
             for key in ["error", "verification"] {
                 if !text(job, key).is_empty() { about.push(styled(text(job, key), if key == "error" { "error" } else { "small" })); }
@@ -894,7 +914,29 @@ impl App {
                 styled(facts.join(" · "), "weak"),
                 json!({"type":"progress","value":done,"text":if on_torbox { format!("On TorBox: {amount}") } else { amount }}),
             ];
-            if status == "extracting" { about.push(styled(format!("Unpacked so far: {}", size(number(job, "extracted"))), "small")); }
+            if status == "extracting" {
+                let extracted = number(job, "extracted");
+                let extract_total = if number(job, "extractTotal") > 0.0 {
+                    number(job, "extractTotal")
+                } else {
+                    total
+                };
+                let x_done = if extract_total > 0.0 && extracted > 0.0 {
+                    (extracted / extract_total).min(1.0)
+                } else if extracted > 0.0 {
+                    0.5
+                } else {
+                    0.0
+                };
+                let x_amount = if extract_total > 0.0 && extracted > 0.0 {
+                    format!("Unpacking · Unpacked so far: {} / {} · {:.0}%", size(extracted), size(extract_total), x_done * 100.0)
+                } else if extracted > 0.0 {
+                    format!("Unpacking · Unpacked so far: {}", size(extracted))
+                } else {
+                    "Unpacking…".to_string()
+                };
+                about.push(json!({"type":"progress","value":x_done,"text":x_amount}));
+            }
             if !text(job, "error").is_empty() { about.push(styled(text(job, "error"), "error")); }
             let mut controls = Vec::new();
             if ["queued", "torbox", "linking", "downloading"].contains(&status) { controls.push(act("pause", "Pause")); }
