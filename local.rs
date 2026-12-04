@@ -17,7 +17,7 @@
 //! of an earlier task is told apart and dropped.
 
 use crate::app::{App, Mode, DOWNLOADS, TERMINAL};
-use crate::{list, text};
+use crate::{list, size, text};
 use serde_json::{json, Value};
 
 /// The state file holding the downloads.
@@ -660,7 +660,22 @@ impl App {
         match text(message, "state") {
             "progress" => {
                 match kind {
-                    "x" => self.set(i, "extracted", json!(message["written"].as_f64().unwrap_or(0.0))),
+                    "x" => {
+                        let written = message["written"].as_f64().unwrap_or(0.0);
+                        self.set(i, "extracted", json!(written));
+                        let extract_total = self.jobs[i]["extractTotal"].as_f64().filter(|t| *t > 0.0)
+                            .unwrap_or_else(|| self.jobs[i]["total"].as_f64().unwrap_or(0.0));
+                        let title = text(&self.jobs[i], "title");
+                        let status_text = if extract_total > 0.0 && written > 0.0 {
+                            let pct = ((written / extract_total) * 100.0).min(100.0);
+                            format!("Unpacking \"{title}\": {} / {} · {:.0}%", size(written), size(extract_total), pct)
+                        } else if written > 0.0 {
+                            format!("Unpacking \"{title}\": {} unpacked", size(written))
+                        } else {
+                            format!("Unpacking \"{title}\"…")
+                        };
+                        self.requests_push(json!({"type":"status","text":status_text}));
+                    }
                     "d" => {
                         self.set(i, "received", json!(message["received"].as_f64().unwrap_or(0.0)));
                         if let Some(total) = message["total"].as_f64().filter(|t| *t > 0.0) { self.set(i, "total", json!(total)); }
@@ -688,6 +703,8 @@ impl App {
                     self.set(i, "files", json!(message["files"].as_u64().unwrap_or(0)));
                     self.set(i, "askPassword", json!(false));
                     self.set(i, "status", json!("complete"));
+                    let title = text(&self.jobs[i], "title");
+                    self.requests_push(json!({"type":"status","text":format!("Finished unpacking \"{title}\"")}));
                     // The game is out: its archive only takes room.
                     if self.delete_file(i) { self.set(i, "archiveDeleted", json!(true)); }
                 }
