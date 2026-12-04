@@ -941,7 +941,10 @@ impl App {
             let mut controls = Vec::new();
             if ["queued", "torbox", "linking", "downloading"].contains(&status) { controls.push(act("pause", "Pause")); }
             if ["paused", "cancelled"].contains(&status) { controls.push(act("resume", "Resume")); }
-            if status == "error" { controls.push(act("retry", "Retry")); }
+            if status == "error" {
+                let retry_label = if is_archive(text(job, "path")) { "Retry unpacking" } else { "Retry" };
+                controls.push(act("retry", retry_label));
+            }
             if self.can_refresh_link(job) {
                 if self.job_page(job).is_none() {
                     about.push(input(format!("refresh-page:{id}"), "Original download page for this file", "", 460.0));

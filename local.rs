@@ -990,11 +990,15 @@ impl App {
             }
             "resume" | "retry" => {
                 if !matches!(status.as_str(), "paused" | "cancelled" | "error") { return Err("This download is running".into()); }
-                if action == "retry" && text(&self.jobs[i], "path").to_lowercase().ends_with(".rar") {
-                    self.set(i, "rarPasswordsTried", json!([]));
-                    let password = if self.jobs[i]["askPassword"] == true { self.rar_passwords.first().cloned().unwrap_or_default() } else { String::new() };
-                    self.set(i, "password", json!(password));
-                    self.set(i, "askPassword", json!(false));
+                self.set(i, "error", json!(""));
+                self.set(i, "extracted", json!(0));
+                if action == "retry" {
+                    if is_archive(text(&self.jobs[i], "path")) {
+                        self.set(i, "rarPasswordsTried", json!([]));
+                        let password = if self.jobs[i]["askPassword"] == true { self.rar_passwords.first().cloned().unwrap_or_default() } else { String::new() };
+                        self.set(i, "password", json!(password));
+                        self.set(i, "askPassword", json!(false));
+                    }
                 }
                 self.restart(i);
             }
